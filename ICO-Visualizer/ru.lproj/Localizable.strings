@@ -66,3 +66,8 @@
 "Quality" = "Качество";
 "Channel" = "Канал";
 "Auto" = "Авто";
+
+"Hide gay videos" = "Скрывать гей-видео";
+"Hide trans videos" = "Скрывать транс-видео";
+"Content filters" = "Фильтры видео и Reels";
+"Retry loading" = "Повторить загрузку";

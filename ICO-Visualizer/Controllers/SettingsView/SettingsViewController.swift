@@ -31,12 +31,14 @@ class SettingsViewController: BaseViewController {
 
 extension SettingsViewController: UICollectionViewDelegate, UICollectionViewDataSource {
     
+    func numberOfSections(in collectionView: UICollectionView) -> Int { 2 }
+
     func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath) -> UICollectionReusableView {
         switch kind {
         case UICollectionView.elementKindSectionHeader:
 
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: TitleSectionHeaderReusableView.className, for: indexPath) as! TitleSectionHeaderReusableView
-            headerView.setupTitle(title: "Settings".localized)
+            headerView.setupTitle(title: (indexPath.section == 0 ? "Settings" : "Content filters").localized)
             
             return headerView
 
@@ -49,10 +51,23 @@ extension SettingsViewController: UICollectionViewDelegate, UICollectionViewData
     }
     
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        return 4
+        return section == 0 ? 4 : 2
     }
     
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        if indexPath.section == 1 {
+            let cell = collectionView.dequeueReusableCell(withReuseIdentifier: ToggleCollectionViewCell.className, for: indexPath) as! ToggleCollectionViewCell
+            let gay = indexPath.item == 0
+            let filter = ContentFilter.current
+            let title = (gay ? "Hide gay videos" : "Hide trans videos").localized
+            cell.switchView.accessibilityLabel = title
+            cell.setup(title: title, isOn: gay ? filter.hideGay : filter.hideTrans) { on in
+                let current = ContentFilter.current
+                ContentFilter(hideGay: gay ? on : current.hideGay,
+                              hideTrans: gay ? current.hideTrans : on).save()
+            }
+            return cell
+        }
         if indexPath.row == 1{
             let iconSelectionCell = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
             iconSelectionCell.setup(title: "Select App Icon".localized) {
@@ -80,6 +95,7 @@ extension SettingsViewController: UICollectionViewDelegate, UICollectionViewData
         }
         // Dequeue exactly one cell per index path (dequeuing two crashes on modern iOS).
         let faceIdToggle = collectionView.dequeueReusableCell(withReuseIdentifier: ToggleCollectionViewCell.className, for: indexPath) as! ToggleCollectionViewCell
+        faceIdToggle.switchView.accessibilityLabel = "Face ID".localized
         faceIdToggle.setup(title: "Face ID".localized, isOn: UserPreferences.shared.faceIdEnabled) { isOn in
             UserPreferences.shared.faceIdEnabled = isOn
         }

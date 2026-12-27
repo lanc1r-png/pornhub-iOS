@@ -8,7 +8,7 @@
 
 import Foundation
 
-protocol StarViewControllerDelegate{
+protocol StarViewControllerDelegate: AnyObject {
     var videosCompleted: Bool {get set}
     func reloadView(_ message: String?)
     func reloadImages(_ message: String?)

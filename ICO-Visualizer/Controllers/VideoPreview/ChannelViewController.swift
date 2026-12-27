@@ -257,7 +257,7 @@ final class ChannelViewController: UIViewController {
         load(reset: true)
     }
 
-    private func load(reset: Bool) {
+    private func load(reset: Bool, skips: Int = 0) {
         if reset {
             generation += 1
             items = []
@@ -277,7 +277,14 @@ final class ChannelViewController: UIViewController {
             self.loading = false
             self.spinner.stopAnimating()
             let known = Set(self.items.map { $0.key })
-            let fresh = videos.filter { !known.contains($0.key) }
+            let filter = ContentFilter.current
+            let candidates = videos.filter { !known.contains($0.key) }
+            let fresh = candidates.filter { !filter.hides($0.title) && !filter.hides($0.labels) }
+            if fresh.isEmpty && !candidates.isEmpty && skips < 3 {
+                self.page += 1
+                self.load(reset: false, skips: skips + 1)
+                return
+            }
             if fresh.isEmpty {
                 self.ended = true
                 self.emptyLabel.isHidden = !self.items.isEmpty
@@ -328,6 +335,13 @@ extension ChannelViewController: UICollectionViewDataSource, UICollectionViewDel
                 var video: Video? = item.asVideo
                 if case .success(let full) = result { video = full }
                 guard let video = video else { return }
+                if ContentFilter.current.hides(video) {
+                    if let position = self.items.firstIndex(where: { $0.key == item.key }) {
+                        self.items.remove(at: position)
+                        self.collectionView.reloadData()
+                    }
+                    return
+                }
                 VideoDetailViewController.present(from: self, video: video, delegate: self.tabDelegate)
             }
         }

@@ -1,92 +1,71 @@
-//
-//  HomeViewCoordinator.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 03/11/21.
-//  Copyright © 2021 Anonymous. All rights reserved.
-//
-
 import Foundation
 
-class HomeViewCoordinator {
-    
-    private var currentPage: Int = 1
-    
-    public var videos: [Video] = []
-    
-    public var searchText: String? = nil
-    public var category: String? = nil
-    public var ordering: String = "mostviewed"
-    public var period: String? = nil
-    private var generation = 0
-    
-    private var delegate: HomeViewDelegate!
-    
-    init(_ delegate: HomeViewDelegate) {
-        self.delegate = delegate
-    }
-    
-    func loadData(){
-        let gen = generation
-        APIService.shared.sendSearchRequest(searchText: self.searchText, category: self.category, page: currentPage, ordering: self.ordering, period: self.period) { result in
-            guard gen == self.generation else { return } // stale response after sort/search change
-            switch result {
-            case .success(let videos):
-                self.videos.append(contentsOf: videos.videos)
-                self.delegate.reloadView()
-            case .failure(let error):
-                if let errorRes = error as? APIServiceError {
-                    switch errorRes {
-                    case .unknown:
-                        self.delegate.showError(message: "Unknown error".localized)
-                    case .decodeError(let error):
-                        self.delegate.showError(message: error.localizedDescription)
-                    case .noDataFound:
-                        self.delegate.showError(message: "No data found".localized)
-                    case .error(let errorResponse):
-                        if self.videos.count <= 0 {
-                            self.delegate.showError(message: errorResponse.message)
-                        } else {
-                            self.delegate.reloadView()
-                        }
-                    }
+final class HomeViewCoordinator {
+    private var cursor = PageCursor()
+    private weak var delegate: HomeViewDelegate?
+    private(set) var searchText: String?
+    private(set) var category: String?
+    private var ordering = "mostviewed"
+    private var period: String?
+    private(set) var videos: [Video] = []
+    var ended: Bool { cursor.ended }
 
-                }
-                else if self.videos.count <= 0 {
-                    self.delegate.showError(message: error.localizedDescription)
-                }
-                print(error)
+    init(_ delegate: HomeViewDelegate) { self.delegate = delegate }
+
+    func reload(clear: Bool = false) {
+        cursor.reset()
+        if clear { videos.removeAll() }
+        loadData(replacing: true)
+    }
+
+    func loadData(replacing: Bool = false, skips: Int = 0) {
+        guard let id = cursor.begin() else { return }
+        let filter = ContentFilter.current
+        if filter.hides(searchText) || filter.hides(category) {
+            _ = cursor.finish(id, success: true, end: true)
+            videos.removeAll()
+            delegate?.showError(message: "No data found".localized)
+            return
+        }
+        APIService.shared.sendSearchRequest(searchText: searchText, category: category,
+            page: cursor.next, ordering: ordering, period: period) { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case .success(let response):
+                let rows = response.videos.filter { !filter.hides($0) }
+                let more = !response.videos.isEmpty && rows.isEmpty && skips < 3
+                guard self.cursor.finish(id, success: true, end: rows.isEmpty && !more) else { return }
+                if more { self.loadData(replacing: replacing, skips: skips + 1); return }
+                if replacing { self.videos.removeAll() }
+                var known = Set(self.videos.compactMap { $0.videoID })
+                self.videos.append(contentsOf: rows.filter { item in
+                    guard let key = item.videoID else { return true }
+                    return known.insert(key).inserted
+                })
+                if self.videos.isEmpty { self.delegate?.showError(message: "No data found".localized) }
+                else { self.delegate?.reloadView() }
+            case .failure(let error):
+                guard self.cursor.finish(id, success: false) else { return }
+                self.delegate?.showError(message: error.localizedDescription)
             }
         }
     }
-    
-    func applySort(ordering: String, period: String?){
-        self.generation += 1
+
+    func applySort(ordering: String, period: String?) {
         self.ordering = ordering
         self.period = period
-        self.currentPage = 1
-        self.videos = []
-        self.loadData()
+        reload(clear: true)
     }
 
-    func search(searchText: String?){
-        self.generation += 1
+    func search(searchText: String?) {
         self.searchText = searchText
-        self.category = nil
-        self.currentPage = 1
-        self.loadData()
+        category = nil
+        reload(clear: true)
     }
-    
-    func searchForCategory(category : String){
-        self.generation += 1
-        self.currentPage = 1
-        self.searchText = nil
+
+    func searchForCategory(category: String) {
         self.category = category
-        self.loadData()
-    }
-    
-    func fetchNext(){
-        currentPage += 1
-        self.loadData()
+        searchText = nil
+        reload(clear: true)
     }
 }

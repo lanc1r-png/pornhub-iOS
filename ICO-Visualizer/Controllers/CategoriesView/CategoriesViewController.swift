@@ -86,6 +86,7 @@ class CategoriesViewController: BaseViewController {
                                        height: refreshControl.bounds.size.height)
         self.collectionView.refreshControl?.beginRefreshing()
         coordinator.loadData()
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh(_:)), name: .contentFilterChanged, object: nil)
         
     }
     
@@ -160,7 +161,7 @@ extension CategoriesViewController: CategoriesViewDelegate {
             self.collectionView.refreshControl?.endRefreshing()
             self.errorTextLabel.isHidden = true
             self.collectionView.reloadData()
-            if CategoriesViewController.currentIndex != 0 {
+            if CategoriesViewController.currentIndex > 0, self.coordinator.categories.indices.contains(CategoriesViewController.currentIndex) {
                 self.collectionView.scrollToItem(at: IndexPath(row: CategoriesViewController.currentIndex, section: 0), at: .centeredVertically, animated: false)
             }
         }

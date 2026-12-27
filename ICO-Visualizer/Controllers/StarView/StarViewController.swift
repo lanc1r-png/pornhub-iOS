@@ -113,7 +113,7 @@ class StarViewController: BaseViewController {
                     self.starImage.setShadowAndCorner(cornerRadius: self.starImage.frame.width / 2)
                     self.starImage.isUserInteractionEnabled = true
                     self.stareImageLoaded = image
-                    self.starImage.setupImageViewer(options: [.theme(.dark), .closeIcon(UIImage(named: "close_icon")!)])
+                    self.starImage.setupImageViewer(options: [.theme(.dark), .closeIcon(UIImage(named: "close_icon") ?? UIImage())])
                 }
                 
             })
@@ -124,10 +124,17 @@ class StarViewController: BaseViewController {
         collectionView.bottomRefreshControl?.beginRefreshing()
         photosCollectionView.bottomRefreshControl?.beginRefreshing()
         self.refreshBookmarkAspect()
+        NotificationCenter.default.addObserver(self, selector: #selector(filtersChanged), name: .contentFilterChanged, object: nil)
         self.coordinator.loadImages()
         self.coordinator.loadVideos()
     }
     
+    @objc private func filtersChanged() {
+        loadingData = true
+        coordinator.reloadVideos()
+        collectionView.reloadData()
+    }
+
     func setupView(){
         self.view.addSubview(self.headerView)
         headerView.topAnchor.constraint(equalTo: self.view.topAnchor).isActive = true
@@ -351,7 +358,7 @@ extension StarViewController: UICollectionViewDelegate, UICollectionViewDataSour
         if collectionView == self.photosCollectionView {
             let imageCell = collectionView.dequeueReusableCell(withReuseIdentifier: ImageCollectionViewCell.className, for: indexPath) as! ImageCollectionViewCell
             imageCell.setup(imageUrl: self.coordinator.images[indexPath.row - 1])
-            imageCell.imageView.setupImageViewer(urls: self.coordinator.images.compactMap({ URL(string: $0) }), initialIndex: indexPath.row - 1, options: [.theme(.dark), .closeIcon(UIImage(named: "close_icon")!)])
+            imageCell.imageView.setupImageViewer(urls: self.coordinator.images.compactMap({ URL(string: $0) }), initialIndex: indexPath.row - 1, options: [.theme(.dark), .closeIcon(UIImage(named: "close_icon") ?? UIImage())])
             return imageCell
         }
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: VideoCollectionViewCell.className, for: indexPath) as! VideoCollectionViewCell
@@ -364,19 +371,19 @@ extension StarViewController: UICollectionViewDelegate, UICollectionViewDataSour
     
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         if collectionView == self.photosCollectionView {
-            let lastElement = self.coordinator.images.count - 1
-            if !loadingImagesData && indexPath.row == lastElement {
+            let lastElement = self.coordinator.images.count
+            if !loadingImagesData && !coordinator.imagesEnded && lastElement > 0 && indexPath.row == lastElement {
                 photosCollectionView.bottomRefreshControl?.beginRefreshing()
                 loadingImagesData = true
-                self.coordinator.fetchNextImages()
+                self.coordinator.loadImages()
             }
         }
         else if let videos = self.coordinator.star.starVideos {
-            let lastElement = videos.count - 1
-            if !loadingData && indexPath.row == lastElement && !videosCompleted {
+            let lastElement = videos.count
+            if !loadingData && lastElement > 0 && indexPath.row == lastElement && !videosCompleted {
                 collectionView.bottomRefreshControl?.beginRefreshing()
                 loadingData = true
-                self.coordinator.fetchNextVideos()
+                self.coordinator.loadVideos()
             }
         }
     }
@@ -408,6 +415,7 @@ extension StarViewController: StarViewControllerDelegate{
             self.collectionView.bottomRefreshControl?.endRefreshing()
             self.starImage.setShadowAndCorner(cornerRadius: self.starImage.frame.width / 2)
             self.collectionView.reloadData()
+            self.lastVideoError = message
             if let message = message {
                 self.setupErrorMessage(message: message)
             }

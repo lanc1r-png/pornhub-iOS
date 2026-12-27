@@ -12,12 +12,16 @@ class BannerCollectionViewCell: FullWidthCollectionViewCell {
     @IBOutlet weak var textLabel: UILabel!
     private var onTap: (() -> Void)?
     
+    override func awakeFromNib() {
+        super.awakeFromNib()
+        backgroundViewCell.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
+    }
+
     func setup(text: String, onTap: (() -> Void)? = nil){
         backgroundViewCell.setShadowAndCorner(cornerRadius: 8)
         self.onTap = onTap
         self.textLabel.text = text
-        let tap = UITapGestureRecognizer(target: self, action: #selector(self.handleTap(_:)))
-        self.backgroundViewCell.addGestureRecognizer(tap)
+
         self.backgroundViewCell.isUserInteractionEnabled = true
     }
     
@@ -27,6 +31,7 @@ class BannerCollectionViewCell: FullWidthCollectionViewCell {
     
     func setup(text: NSMutableAttributedString){
         backgroundViewCell.setShadowAndCorner(cornerRadius: 8)
+        onTap = nil
         self.textLabel.attributedText = text
     }
 }

@@ -28,11 +28,12 @@ class CategoriesViewCoordinator {
         APIService.shared.fetchCategories { result in
             switch result {
             case .success(let categories):
-                self.categories = categories.categories
-                self.allCategories = categories.categories
+                let filter = ContentFilter.current
+                self.allCategories = categories.categories.filter { !filter.hides($0.category) }
+                self.categories = self.allCategories
                 self.delegate.reloadView()
             case .failure(let error):
-                print(error)
+                self.delegate.onError(message: error)
             }
         }
     }

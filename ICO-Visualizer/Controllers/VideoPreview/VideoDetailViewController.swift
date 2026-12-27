@@ -417,6 +417,7 @@ private final class OwnerChip: UIControl {
 final class VideoDetailViewController: UIViewController {
 
     static func present(from presenter: UIViewController, video: Video, delegate: TabBarViewControllerDelegate?) {
+        guard !ContentFilter.current.hides(video) else { return }
         let controller = VideoDetailViewController(video: video, delegate: delegate)
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
@@ -924,7 +925,8 @@ final class VideoDetailViewController: UIViewController {
             self.relatedStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
             switch result {
             case .success(let response):
-                let items = response.videos.filter { $0.videoID != current }.prefix(12)
+                let filter = ContentFilter.current
+                let items = response.videos.filter { $0.videoID != current && !filter.hides($0) }.prefix(12)
                 if items.isEmpty {
                     self.relatedStack.addArrangedSubview(self.makeStatusLabel("No data found".localized))
                     return
@@ -967,7 +969,11 @@ final class VideoDetailViewController: UIViewController {
         commentsLoaded = true
         commentsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         commentsStack.addArrangedSubview(makeLoader())
-        guard let key = video.videoID else { return }
+        guard let key = video.videoID else {
+            commentsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            commentsStack.addArrangedSubview(makeStatusLabel("Could not load comments".localized))
+            return
+        }
         let gen = generation
         VideoExtras.loadComments(viewKey: key, popular: true) { [weak self] result in
             guard let self = self, gen == self.generation else { return }

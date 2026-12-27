@@ -11,7 +11,8 @@ import UIKit
 class BookmarksViewController: BaseViewController {
     
     private var videoBookmarks: [Video] {
-        return UserBookmakrs.shared.getVideosBookmarks().reversed()
+        let filter = ContentFilter.current
+        return UserBookmakrs.shared.getVideosBookmarks().reversed().filter { !filter.hides($0) }
     }
     
     private var starsBookmarks: [Star] {
@@ -35,6 +36,7 @@ class BookmarksViewController: BaseViewController {
         
         collectionView.reloadData()
         NotificationCenter.default.addObserver(self, selector: #selector(onDidUpdateBookmarks(_:)), name: .didUpdateBookmarks, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(onDidUpdateBookmarks(_:)), name: .contentFilterChanged, object: nil)
         checkIfHaveBookmarks()
     }
     
@@ -98,7 +100,9 @@ extension BookmarksViewController: UICollectionViewDelegate, UICollectionViewDat
             starCell.setup(stars: self.starsBookmarks, onItemSelect: { index in
                 let vc = StarViewController()
                 vc.tabDelegate = self.tabDelegate
-                vc.star = self.starsBookmarks[index.row]
+                let stars = self.starsBookmarks
+                guard stars.indices.contains(index.row), stars[index.row].starName != nil else { return }
+                vc.star = stars[index.row]
                 self.navigationController?.pushViewController(vc, animated: true)
             })
             return starCell

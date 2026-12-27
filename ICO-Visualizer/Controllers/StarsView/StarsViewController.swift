@@ -201,6 +201,7 @@ extension StarsViewController: StarsViewControllerDelegate {
     }
     
     func onError(error: Error) {
+        self.collectionView.refreshControl?.endRefreshing()
         self.errorTextLabel.isHidden = false
         self.errorTextLabel.text = error.localizedDescription
     }

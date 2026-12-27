@@ -29,7 +29,7 @@ struct Post: Codable {
     let redgifs: Bool?
     let redGifsThumbnailURL: String?
     let redGifsVideoURL: String?
-    let status: Status?
+    let status: String?
     let width, height: Int?
     let mediaID, thumbnailID, thumbnailName, videoName: String?
     let postCount: Int?
@@ -70,7 +70,7 @@ struct Author: Codable {
     let uuid, email: String?
     let emailVerified, publisher: Bool?
     let name: String?
-    let authorDescription: Description?
+    let authorDescription: String?
     let website, avatarName, avatarID: String?
     let createdAt: String?
 
@@ -83,17 +83,9 @@ struct Author: Codable {
     }
 }
 
-enum Description: String, Codable {
-    case officialXxxtikPage = "Official xxxtik page."
-}
-
 // MARK: - Count
 struct Count: Codable {
     let reactions: Int?
-}
-
-enum Status: String, Codable {
-    case approved = "approved"
 }
 
 // MARK: - Tag

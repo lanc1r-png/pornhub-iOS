@@ -38,7 +38,7 @@ class StarsViewCoordinator {
     func loadData(){
         self.allStars = []
         self.stars = []
-        DispatchQueue.global(qos: .default).async {
+        DispatchQueue.main.async {
             APIService.shared.fetchStars { result in
                 switch result {
                 case .success(let stars):

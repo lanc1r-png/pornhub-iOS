@@ -50,7 +50,6 @@ class ReelsViewController: BaseViewController {
         self.collectionView.isPagingEnabled = true
         self.collectionView.showsVerticalScrollIndicator = false
         self.loadingData = true
-        self.coordinator.reloadAll()
         
         let layout = self.collectionView.collectionViewLayout
         if let flowLayout = layout as? UICollectionViewFlowLayout {
@@ -71,22 +70,28 @@ class ReelsViewController: BaseViewController {
         
         let bottomRefresh = UIRefreshControl()
         self.collectionView.bottomRefreshControl = bottomRefresh
-        collectionView.bottomRefreshControl?.beginRefreshing()
+        collectionView.alwaysBounceVertical = true
+        view.bringSubviewToFront(loadingView)
+        refresh(self)
         
         
+        NotificationCenter.default.addObserver(self, selector: #selector(onDidChangePreferences(_:)), name: .contentFilterChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(onDidPressVolumeUp(_:)), name: .didPressVolumeUp, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(onDidChangePreferences(_:)), name: .didChangeReelPreference, object: nil)
     }
     
     @objc func refresh(_ sender: AnyObject) {
-        self.loadingView.isHidden = true
+        pauseVideoIfNeeded()
+        currentPage = 0
+        loadingData = true
+        errorTextLabel.isHidden = true
+        loadingView.isHidden = false
+        collectionView.setContentOffset(.zero, animated: false)
         self.coordinator.reloadAll()
     }
     
     @objc func onDidChangePreferences(_ notification: Notification){
-        DispatchQueue.main.async {
-            self.refresh(self)
-        }
+        refresh(self)
     }
     
     @objc func onDidPressVolumeUp(_ notification: Notification){
@@ -150,14 +155,16 @@ extension ReelsViewController: UICollectionViewDelegate, UICollectionViewDataSou
             return collectionView.dequeueReusableCell(withReuseIdentifier: TitleCollectionViewCell.className, for: indexPath)
         }
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: ReelCollectionViewCell.className, for: indexPath) as! ReelCollectionViewCell
-        cell.setup(element: self.coordinator.videos[indexPath.row], index: indexPath.row, playOnStart: indexPath.row == 0, isAudioOn: UserPreferences.shared.isAudioOn, delegate: self)
+        cell.setup(element: self.coordinator.videos[indexPath.row], index: indexPath.row, playOnStart: false, isAudioOn: UserPreferences.shared.isAudioOn, delegate: self)
         
         return cell
     }
     
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard let videoCell = (cell as? ReelCollectionViewCell) else { return }
-        videoCell.player?.play()
+        if indexPath.item == currentPage && view.window != nil && UIApplication.shared.applicationState == .active {
+            videoCell.player?.play()
+        }
     }
     
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
@@ -169,7 +176,8 @@ extension ReelsViewController: UICollectionViewDelegate, UICollectionViewDataSou
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         let x = scrollView.contentOffset.y
         let w = scrollView.bounds.size.height
-        self.currentPage = Int(ceil(x/w))
+        guard w > 0, !coordinator.videos.isEmpty else { return }
+        currentPage = max(0, min(coordinator.videos.count - 1, Int((x / w).rounded())))
         for cell in self.collectionView.visibleCells {
             if let videoCell = (cell as? ReelCollectionViewCell){
                 if videoCell.index == currentPage {
@@ -181,7 +189,7 @@ extension ReelsViewController: UICollectionViewDelegate, UICollectionViewDataSou
             }
         }
         let lastElement = self.coordinator.videos.count - 4
-        if !loadingData && self.currentPage >= lastElement {
+        if !loadingData && !coordinator.ended && self.currentPage >= lastElement {
             collectionView.bottomRefreshControl?.beginRefreshing()
             loadingData = true
             self.coordinator.loadMore()
@@ -204,12 +212,16 @@ extension ReelsViewController: ReelsViewControllerDelegate {
     }
 
     func reloadView(newIndexs: [IndexPath]) {
-        loadingView.isHidden = false
+        loadingView.isHidden = true
+        errorTextLabel.isHidden = true
         loadingData = false
         refreshControl.endRefreshing()
         collectionView.bottomRefreshControl?.endRefreshing()
-        self.collectionView.performBatchUpdates {
-            self.collectionView.insertItems(at: newIndexs)
+        guard !newIndexs.isEmpty else { return }
+        if newIndexs.first?.item == 0 || collectionView.numberOfItems(inSection: 0) + newIndexs.count != coordinator.videos.count {
+            collectionView.reloadData()
+        } else {
+            collectionView.insertItems(at: newIndexs)
         }
     }
     

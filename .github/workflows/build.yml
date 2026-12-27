@@ -25,6 +25,11 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           pod --version
 
+      - name: Test content filters, ratings and pagination
+        run: |
+          swiftc ICO-Visualizer/Models/VideosResponseModel.swift ICO-Visualizer/Services/ContentFilter.swift Tests/main.swift -o "$RUNNER_TEMP/regressions"
+          "$RUNNER_TEMP/regressions"
+
       - name: Install CocoaPods dependencies
         run: pod install
 

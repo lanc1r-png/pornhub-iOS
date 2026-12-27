@@ -33,7 +33,7 @@ struct Video: Codable {
     let tags: [Tag]?
     let pornstars: [Pornstar]?
     let categories: [Category]?
-    let segment: Segment?
+    let segment: String?
 
     enum CodingKeys: String, CodingKey {
         case duration, views
@@ -48,28 +48,24 @@ struct Video: Codable {
 }
 
 struct Rating: Codable {
-    let rating: Double
     let ratingString: String
+    private let numeric: Double?
 
-    // Where we determine what type the value is
     init(from decoder: Decoder) throws {
-        let container =  try decoder.singleValueContainer()
-
-        // Check for a boolean
-        do {
-            rating = try container.decode(Double.self)
-            ratingString = "0"
-        } catch {
-            // Check for an integer
-            ratingString = try container.decode(String.self)
-            rating = 0
+        let value = try decoder.singleValueContainer()
+        if let number = try? value.decode(Double.self) {
+            numeric = number
+            ratingString = String(number)
+        } else {
+            numeric = nil
+            ratingString = try value.decode(String.self)
         }
     }
 
-    // We need to go back to a dynamic type, so based on the data we have stored, encode to the proper type
     func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try rating == 0 ? container.encode(ratingString) : container.encode(0)
+        var value = encoder.singleValueContainer()
+        if let number = numeric { try value.encode(number) }
+        else { try value.encode(ratingString) }
     }
 }
 
@@ -86,11 +82,6 @@ struct Pornstar: Codable {
     enum CodingKeys: String, CodingKey {
         case pornstarName = "pornstar_name"
     }
-}
-
-enum Segment: String, Codable {
-    case gay = "gay"
-    case straight = "straight"
 }
 
 // MARK: - Tag

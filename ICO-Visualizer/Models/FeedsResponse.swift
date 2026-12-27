@@ -100,7 +100,7 @@ struct LooseNumber: Codable {
         var c = encoder.singleValueContainer()
         try c.encode(value)
     }
-    var int: Int { Int(value) }
+    var int: Int { Int(exactly: value.rounded(.towardZero)) ?? 0 }
 }
 
 struct RedgifsGif: Codable {

@@ -25,6 +25,7 @@ struct VideoOwner {
 }
 
 struct OwnerVideo {
+    let labels: String
     let key: String
     let title: String
     let thumb: URL?
@@ -265,7 +266,9 @@ enum VideoScraper {
                 ?? captures(#"class="duration">([^<]+)<"#, in: chunk)?.first ?? "")
             let views = VideoExtras.clean(captures(#"class="views">\s*<var>([^<]+)</var>"#, in: chunk)?.first ?? "")
             seen.insert(key)
-            result.append(OwnerVideo(key: key, title: title, thumb: thumb, duration: duration, views: views))
+            let labels = ["data-category", "data-categories", "data-segment", "data-tags"]
+                .compactMap { attribute($0, in: chunk) }.joined(separator: " ")
+            result.append(OwnerVideo(labels: labels, key: key, title: title, thumb: thumb, duration: duration, views: views))
         }
         return result
     }

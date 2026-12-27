@@ -33,7 +33,7 @@ class ReelCollectionViewCell: UICollectionViewCell {
     
     public var index: Int = 0
     
-    private var delegate: ReelsViewControllerDelegate?
+    private weak var delegate: ReelsViewControllerDelegate?
     
     let likesView: IconTextView = {
         let view = IconTextView(frame: .zero)
@@ -61,6 +61,7 @@ class ReelCollectionViewCell: UICollectionViewCell {
     func setup(element: ReelElement, index: Int, playOnStart: Bool, isAudioOn: Bool, delegate: ReelsViewControllerDelegate){
         notContentView.isHidden = true
         self.delegate = delegate
+        userUrl = nil
         self.element = element
         installOverlay()
         guard let url = URL(string: element.videoUrl ?? "") else { return }
@@ -96,11 +97,12 @@ class ReelCollectionViewCell: UICollectionViewCell {
         let playerItem = AVPlayerItem(url: url)
         playerItem.preferredForwardBufferDuration = 4
         if let observer = timeObserver { observedPlayer?.removeTimeObserver(observer); timeObserver = nil }
-        self.player = AVQueuePlayer(items: [playerItem])
+        let queue = AVQueuePlayer()
+        self.player = queue
         self.player?.automaticallyWaitsToMinimizeStalling = false
         observedPlayer = self.player
         self.playerLayer = AVPlayerLayer(player: self.player)
-        self.playerLooper = AVPlayerLooper(player: self.player!, templateItem: playerItem)
+        self.playerLooper = AVPlayerLooper(player: queue, templateItem: playerItem)
         self.playerView.layer.addSublayer(self.playerLayer!)
         self.player?.volume = isAudioOn ? 1 : 0
         if playOnStart {
@@ -155,7 +157,7 @@ class ReelCollectionViewCell: UICollectionViewCell {
                 
                
 
-                self.usernameLabel.addGestureRecognizer(tap)
+                self.usernameLabel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.handleTap(_:))))
                 self.userAvatarView.addGestureRecognizer(tap)
             }
         }
@@ -170,6 +172,7 @@ class ReelCollectionViewCell: UICollectionViewCell {
     }
     
     func normalize(val: Float, min: Float, max: Float) -> Float {
+        guard val.isFinite, max.isFinite, max > min else { return 0 }
         return (val - min) / (max - min)
     }
     
@@ -250,6 +253,15 @@ class ReelCollectionViewCell: UICollectionViewCell {
         super.prepareForReuse()
         if let observer = timeObserver { observedPlayer?.removeTimeObserver(observer); timeObserver = nil }
         player?.pause()
+        playerLooper?.disableLooping()
+        playerLooper = nil
+        playerLayer?.removeFromSuperlayer()
+        playerLayer = nil
+        player = nil
+        element = nil
+        userUrl = nil
+        userAvatarView.sd_cancelCurrentImageLoad()
+        progressBar.progress = 0
     }
     
 }

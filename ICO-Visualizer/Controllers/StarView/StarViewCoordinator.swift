@@ -1,75 +1,70 @@
-//
-//  StarViewCoordinator.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 04/11/21.
-//  Copyright © 2021 Anonymous. All rights reserved.
-//
-
 import Foundation
 
-class StarViewCoordinator {
-    
-    private var delegate: StarViewControllerDelegate!
-    
-    public var star: Star!
-    public var images: [String] = []
-    
-    private var videoPage: Int = 1
-    private var imagesPage: Int = 1
-    
+final class StarViewCoordinator {
+    private weak var delegate: StarViewControllerDelegate?
+    private(set) var star: Star
+    private(set) var images: [String] = []
+    private var videoCursor = PageCursor()
+    private var photoCursor = PageCursor()
+    var imagesEnded: Bool { photoCursor.ended }
+
     init(_ delegate: StarViewControllerDelegate) {
         self.delegate = delegate
-        self.star = delegate.getStar()
+        star = delegate.getStar()
+        let filter = ContentFilter.current
+        star.starVideos = star.starVideos?.filter { !filter.hides($0) }
     }
-    
 
-    func loadVideos(){
-        APIService.shared.getStarVideos(starName: self.star.starName!, page: self.videoPage, completionHandler: { result in
+    func reloadVideos() {
+        videoCursor.reset()
+        star.starVideos = []
+        delegate?.videosCompleted = false
+        loadVideos()
+    }
+
+    func loadVideos(skips: Int = 0) {
+        guard let name = star.starName else { delegate?.reloadView("No data found".localized); return }
+        guard let id = videoCursor.begin() else { return }
+        APIService.shared.getStarVideos(starName: name, page: videoCursor.next) { [weak self] result in
+            guard let self = self else { return }
             switch result {
             case .success(let videos):
-                if self.star.starVideos == nil {
-                    self.star.starVideos = []
-                }
-                self.star.starVideos?.append(contentsOf: videos)
-                DispatchQueue.main.async {
-                    if self.star.starVideos?.count == 0 {
-                        self.delegate.reloadView(String(format: "No videos found for pornstar %@ :(".localized, self.star.starName ?? ""))
-                    }
-                    else{
-                        self.delegate.reloadView(nil)
-                    }
-                }
+                let filter = ContentFilter.current
+                let visible = videos.filter { !filter.hides($0) }
+                let more = !videos.isEmpty && visible.isEmpty && skips < 3
+                guard self.videoCursor.finish(id, success: true, end: visible.isEmpty && !more) else { return }
+                if more { self.loadVideos(skips: skips + 1); return }
+                var existing = self.star.starVideos ?? []
+                var seen = Set(existing.compactMap { $0.videoID })
+                existing.append(contentsOf: visible.filter { item in
+                    guard let key = item.videoID else { return true }
+                    return seen.insert(key).inserted
+                })
+                self.star.starVideos = existing
+                self.delegate?.videosCompleted = self.videoCursor.ended
+                self.delegate?.reloadView(existing.isEmpty ? "No data found".localized : nil)
             case .failure(let error):
-                self.delegate.videosCompleted = true
-                DispatchQueue.main.async {
-                    self.delegate.reloadView(nil)
-                }
-                print(error)
-            }
-        })
-    }
-    
-    func loadImages(){
-        APIService.shared.getStarImages(offSet: self.imagesPage, starName: self.star.starName!) { response in
-            switch response {
-            case .success(let res):
-                self.images.append(contentsOf: res.map({ $0.tURL460 ?? "" }))
-                self.delegate.reloadImages(res.count == 0 ? "No images found for \(self.star.starName!) pornstar :(" : nil)
-            case .failure(let error):
-                print(error)
-                self.delegate.reloadImages(error.localizedDescription)
+                guard self.videoCursor.finish(id, success: false) else { return }
+                self.delegate?.reloadView(error.localizedDescription)
             }
         }
     }
-    
-    func fetchNextVideos(){
-        self.videoPage += 1
-        self.loadVideos()
-    }
-    
-    func fetchNextImages() {
-        self.imagesPage += 1
-        self.loadImages()
+
+    func loadImages() {
+        guard let name = star.starName else { delegate?.reloadImages("No data found".localized); return }
+        guard let id = photoCursor.begin() else { return }
+        APIService.shared.getStarImages(offSet: photoCursor.next, starName: name) { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case .success(let items):
+                let urls = items.compactMap { $0.tURL460 }.filter { URL(string: $0)?.host != nil }
+                guard self.photoCursor.finish(id, success: true, end: urls.isEmpty) else { return }
+                self.images.append(contentsOf: urls)
+                self.delegate?.reloadImages(self.images.isEmpty ? "No data found".localized : nil)
+            case .failure(let error):
+                guard self.photoCursor.finish(id, success: false) else { return }
+                self.delegate?.reloadImages(error.localizedDescription)
+            }
+        }
     }
 }

@@ -68,6 +68,7 @@ class HomeViewController: BaseViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(onEnterPin(_:)), name: .didEnterCorrectPin, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(onDidUpdateBookmarks(_:)), name: .didUpdateBookmarks, object: nil)
         
+        NotificationCenter.default.addObserver(self, selector: #selector(filtersChanged), name: .contentFilterChanged, object: nil)
         #if targetEnvironment(simulator)
         self.load()
         return
@@ -176,14 +177,14 @@ class HomeViewController: BaseViewController {
         refreshSortBar()
         errorTextLabel.isHidden = true
         loadingData = true
-        coordinator.videos = []
-        collectionView.reloadData()
         collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.adjustedContentInset.top), animated: false)
         collectionView.refreshControl?.beginRefreshing()
         coordinator.applySort(ordering: currentOrdering, period: currentPeriod)
+        collectionView.reloadData()
     }
 
     func load(){
+        guard coordinator == nil else { return }
         self.collectionView.setupView(self)
         self.collectionView.prefetchDataSource = self
         self.tabDelegate?.setHeader()
@@ -257,21 +258,34 @@ class HomeViewController: BaseViewController {
     
     @objc func refresh(_ sender: Any) {
         DispatchQueue.main.async {
-            self.coordinator.videos = []
-            self.collectionView.reloadData()
-            self.coordinator.loadData()
+            self.loadingData = true
+            self.coordinator.reload()
             self.collectionView.refreshControl?.beginRefreshing()
         }
     }
     
+    @objc private func filtersChanged() {
+        guard let coordinator = coordinator else { return }
+        loadingData = true
+        errorTextLabel.isHidden = true
+        let filter = ContentFilter.current
+        if filter.hides(coordinator.category) || filter.hides(coordinator.searchText) {
+            searchField.text = nil
+            coordinator.search(searchText: nil)
+        } else {
+            coordinator.reload(clear: true)
+        }
+        collectionView.reloadData()
+        collectionView.setContentOffset(.zero, animated: false)
+    }
+
     func searchForCategory(category: String){
         self.searchField.text = ""
         self.loadingData = true
-        self.coordinator.videos = []
-        self.collectionView.reloadData()
         self.collectionView.refreshControl?.beginRefreshing()
         self.collectionView.bottomRefreshControl?.beginRefreshing()
         self.coordinator.searchForCategory(category: category)
+        self.collectionView.reloadData()
     }
     
     @objc func onDidUpdateBookmarks(_ notification: Notification)
@@ -291,11 +305,10 @@ extension HomeViewController: UITextFieldDelegate{
         self.searchField.resignFirstResponder()
         DispatchQueue.main.async {
             self.loadingData = true
-            self.coordinator.videos = []
-            self.collectionView.reloadData()
             self.collectionView.refreshControl?.beginRefreshing()
             self.collectionView.bottomRefreshControl?.beginRefreshing()
             self.coordinator.search(searchText: textField.text.nilOrEmpty ? nil : textField.text)
+            self.collectionView.reloadData()
         }
         return true
     }
@@ -334,7 +347,8 @@ extension HomeViewController: UICollectionViewDelegate, UICollectionViewDataSour
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         if indexPath.row == 0 {
             let cat = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
-            cat.setup(title: "Categories".localized) {
+            cat.setup(title: "Categories".localized) { [weak self] in
+                guard let self = self else { return }
                 let vc = CategoriesViewController()
                 vc.tabDelegate = self.tabDelegate
                 self.navigationController?.pushViewController(vc, animated: true)
@@ -348,10 +362,10 @@ extension HomeViewController: UICollectionViewDelegate, UICollectionViewDataSour
     
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         let lastElement = (self.coordinator.videos.count + 1) - 1
-        if !loadingData && indexPath.row == lastElement {
+        if !loadingData && !coordinator.ended && lastElement > 0 && indexPath.row == lastElement {
             collectionView.bottomRefreshControl?.beginRefreshing()
             loadingData = true
-            self.coordinator.fetchNext()
+            self.coordinator.loadData()
         }
     }
     
@@ -379,7 +393,8 @@ extension HomeViewController: HomeViewDelegate {
             self.collectionView.bottomRefreshControl?.endRefreshing()
             self.collectionView.refreshControl?.endRefreshing()
             self.collectionView.reloadData()
-            self.errorTextLabel.isHidden = false
+            self.loadingData = false
+            self.errorTextLabel.isHidden = !self.coordinator.videos.isEmpty
             self.errorTextLabel.text = message
         }
 
