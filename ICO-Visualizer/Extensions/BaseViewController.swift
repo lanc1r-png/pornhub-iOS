@@ -9,6 +9,8 @@ import UIKit
 
 class BaseViewController: UIViewController {
     var collectionView: UICollectionView!
+    var collectionTopConstraint: NSLayoutConstraint?
+    var collectionBottomConstraint: NSLayoutConstraint?
     weak var tabDelegate: TabBarViewControllerDelegate?
     
     let errorTextLabel: UILabel = {
@@ -18,7 +20,8 @@ class BaseViewController: UIViewController {
         label.text = ""
         label.isHidden = true
         label.textColor = ColorLayout.default_grey
-        label.font = UIFont(name: "HelveticaNeue-Semibold", size: 18.0)
+        label.font = UIFont.preferredFont(forTextStyle: .body)
+        label.adjustsFontForContentSizeCategory = true
         label.textAlignment = .center
         return label
     }()
@@ -34,8 +37,10 @@ class BaseViewController: UIViewController {
         collectionView.translatesAutoresizingMaskIntoConstraints = false
         collectionView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor, constant: 0).isActive = true
         collectionView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: 0).isActive = true
-        collectionView.topAnchor.constraint(equalTo: self.view.topAnchor, constant: 0).isActive = true
-        collectionView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor, constant: 0).isActive = true
+        collectionTopConstraint = collectionView.topAnchor.constraint(equalTo: self.view.topAnchor)
+        collectionTopConstraint?.isActive = true
+        collectionBottomConstraint = collectionView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor)
+        collectionBottomConstraint?.isActive = true
         collectionView.backgroundColor = .clear
         self.view.backgroundColor = ColorLayout.default_background
         self.view.addSubview(self.errorTextLabel)
@@ -44,8 +49,8 @@ class BaseViewController: UIViewController {
         errorTextLabel.centerYAnchor.constraint(equalTo: self.collectionView.centerYAnchor).isActive = true
     }
     
-    /// Extra space at the bottom so the last items can scroll above the floating tab bar.
-    var bottomContentInset: CGFloat { return 80 + max(ContentLayout.safeAreaBottomHeight, 20) }
+    /// The system handles tab-bar and safe-area insets. Only add visual breathing room.
+    var bottomContentInset: CGFloat { return 12 }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()

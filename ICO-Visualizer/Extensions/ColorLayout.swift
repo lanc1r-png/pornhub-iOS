@@ -27,3 +27,9 @@ class ContentLayout {
         return window?.safeAreaInsets.bottom ?? 0
     }
 }
+
+enum DesignTokens {
+    static let card = UIColor(white: 0.115, alpha: 1)
+    static let placeholder = UIColor(white: 0.16, alpha: 1)
+    static let minimumControlHeight: CGFloat = 44
+}

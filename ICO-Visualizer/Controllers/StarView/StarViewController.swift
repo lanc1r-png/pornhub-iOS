@@ -170,12 +170,7 @@ class StarViewController: BaseViewController {
         bookmarkButton.leadingAnchor.constraint(equalTo: self.headerView.leadingAnchor, constant: 16).isActive = true
         bookmarkButton.addTarget(self, action: #selector(onBookmarkTap(_:)), for: .touchUpInside)
         
-        self.headerView.addSubview(closeButton)
-        closeButton.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        closeButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
-        closeButton.centerYAnchor.constraint(equalTo: self.starNameLabel.centerYAnchor).isActive = true
-        closeButton.leadingAnchor.constraint(equalTo: self.headerView.leadingAnchor, constant: 16).isActive = true
-        closeButton.addTarget(self, action: #selector(onCloseTap(_:)), for: .touchUpInside)
+        // Back navigation is provided by the system navigation bar.
         
         let layout: UICollectionViewFlowLayout = UICollectionViewFlowLayout()
         layout.minimumLineSpacing =  8

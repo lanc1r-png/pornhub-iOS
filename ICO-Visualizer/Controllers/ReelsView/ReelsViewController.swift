@@ -48,6 +48,13 @@ class ReelsViewController: BaseViewController {
         
         self.collectionView.setupView(self)
         self.collectionView.isPagingEnabled = true
+        self.collectionView.contentInsetAdjustmentBehavior = .never
+        collectionTopConstraint?.isActive = false
+        collectionBottomConstraint?.isActive = false
+        NSLayoutConstraint.activate([
+            collectionView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            collectionView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+        ])
         self.collectionView.showsVerticalScrollIndicator = false
         self.loadingData = true
         

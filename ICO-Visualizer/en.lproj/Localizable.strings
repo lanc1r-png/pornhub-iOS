@@ -10,3 +10,17 @@
 "Cached catalog" = "Cached";
 "Invalid request" = "Invalid request";
 "Too many requests. Retry in %d s." = "Too many requests. Retry in %d s.";
+
+"Bookmarks" = "Bookmarks";
+"Reels" = "Reels";
+"All categories" = "All categories";
+"Compact grid" = "Compact grid";
+"Standard grid" = "Standard grid";
+"Large cards" = "Large cards";
+"Card layout" = "Card layout";
+"Sort" = "Sort";
+"Period" = "Period";
+"Loading…" = "Loading…";
+"Add bookmark" = "Add bookmark";
+"Remove bookmark" = "Remove bookmark";
+"General" = "General";

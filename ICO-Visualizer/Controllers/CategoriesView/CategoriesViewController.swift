@@ -1,177 +1,164 @@
-//
-//  SearchViewController.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 03/11/21.
-//  Copyright © 2021 Anonymous. All rights reserved.
-//
-
 import UIKit
-import CCBottomRefreshControl
 
-class CategoriesViewController: BaseViewController {
-    
+/// A native, searchable category list. The coordinator remains the single source
+/// of filtered results and continues using its offline catalog.
+final class CategoriesViewController: BaseViewController {
     private var coordinator: CategoriesViewCoordinator!
-    
-    static var currentIndex: Int = 0
-    
-    let searchView: UIView = {
-        let view = UIView()
-        view.translatesAutoresizingMaskIntoConstraints = false
-        view.backgroundColor = ColorLayout.default_tab_background
-        view.setShadowAndCorner(cornerRadius: 8)
-        return view
-    }()
-    
-    let searchField: UITextField = {
-        let field = UITextField()
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.returnKeyType = .search
-        field.keyboardType = .default
-        field.borderStyle = .none
-        field.backgroundColor = ColorLayout.default_tab_background
-        field.placeholder = " " + "Search...".localized
-        field.textColor = ColorLayout.default_text
-        field.attributedPlaceholder = NSAttributedString(
-            string: " " + "Search...".localized,
-            attributes: [NSAttributedString.Key.foregroundColor: ColorLayout.default_text]
-        )
-        var imageView = UIImageView();
-        var image = UIImage(named: "search_icon")
-        imageView.image = image;
-        imageView.tintColor = .lightGray
-        field.leftView = imageView
-        field.leftViewMode = UITextField.ViewMode.always
-        field.leftViewMode = .always
-        return field
-    }()
-    
-    
-    
+    private let searchBar = UISearchBar()
+    private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+    private let statusLabel = UILabel()
+    private let retryButton = UIButton(type: .system)
+    private var statusStack: UIStackView!
+    private var lastError: String?
+    private var loading = false
+    var selectedCategory: String?
+    private var restoredPosition = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        
-        self.view.addSubview(self.searchView)
-        searchView.topAnchor.constraint(equalTo: self.view.topAnchor).isActive = true
-        searchView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor).isActive = true
-        searchView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor).isActive = true
-        searchView.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        
-        self.searchView.addSubview(searchField)
-        searchField.trailingAnchor.constraint(equalTo: self.searchView.trailingAnchor, constant: -30).isActive = true
-        searchField.leadingAnchor.constraint(equalTo: self.searchView.leadingAnchor, constant: 30).isActive = true
-        searchField.centerYAnchor.constraint(equalTo: self.searchView.centerYAnchor).isActive = true
-        searchField.delegate = self
-        
-        self.collectionView.setupView(self)
-        if let flowLayout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
-            flowLayout.headerReferenceSize = CGSize(width: UIScreen.main.bounds.width, height: 90)
-            flowLayout.sectionInset = UIEdgeInsets(top: 12, left: 0, bottom: 0, right: 12)
-            flowLayout.sectionHeadersPinToVisibleBounds = true
-            flowLayout.estimatedItemSize = CGSize(
-                width: UIScreen.main.bounds.width - 30,
-                height: 200
-            )
-            flowLayout.invalidateLayout()
-        }
+        title = "Categories".localized
+        // This screen uses a native list rather than the inherited collection.
+        collectionView.isHidden = true
+        errorTextLabel.isHidden = true
+        searchBar.searchBarStyle = .minimal
+        searchBar.placeholder = "Search...".localized
+        searchBar.searchTextField.clearButtonMode = .always
+        searchBar.searchTextField.adjustsFontForContentSizeCategory = true
+        searchBar.delegate = self
+        searchBar.translatesAutoresizingMaskIntoConstraints = false
+
+        tableView.translatesAutoresizingMaskIntoConstraints = false
+        tableView.backgroundColor = ColorLayout.default_background
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 52
+        tableView.keyboardDismissMode = .onDrag
+        tableView.delegate = self
+        tableView.dataSource = self
+        let refresh = UIRefreshControl()
+        refresh.addTarget(self, action: #selector(reloadCatalog), for: .valueChanged)
+        tableView.refreshControl = refresh
+
+        statusLabel.font = UIFont.preferredFont(forTextStyle: .footnote)
+        statusLabel.adjustsFontForContentSizeCategory = true
+        statusLabel.textColor = .secondaryLabel
+        statusLabel.numberOfLines = 0
+        retryButton.setTitle("Retry loading".localized, for: .normal)
+        retryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        retryButton.addTarget(self, action: #selector(reloadCatalog), for: .touchUpInside)
+        statusStack = UIStackView(arrangedSubviews: [statusLabel, retryButton])
+        statusStack.spacing = 8
+        statusStack.alignment = .center
+        statusStack.translatesAutoresizingMaskIntoConstraints = false
+        statusStack.isLayoutMarginsRelativeArrangement = true
+        statusStack.layoutMargins = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
+        statusStack.isHidden = true
+
+        let top = UIStackView(arrangedSubviews: [searchBar, statusStack])
+        top.axis = .vertical
+        top.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(top)
+        view.addSubview(tableView)
+        NSLayoutConstraint.activate([
+            top.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            top.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tableView.topAnchor.constraint(equalTo: top.bottomAnchor),
+            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
         coordinator = CategoriesViewCoordinator(self)
-        let refreshControl = UIRefreshControl()
-        refreshControl.tintColor = .white
-        refreshControl.addTarget(self, action: #selector(refresh), for: .valueChanged)
-        collectionView.keyboardDismissMode = .onDrag
-        collectionView.refreshControl = refreshControl
-        collectionView.refreshControl?.bounds = CGRect(x: refreshControl.bounds.origin.x,
-                                       y: -50,
-                                       width: refreshControl.bounds.size.width,
-                                       height: refreshControl.bounds.size.height)
-        self.collectionView.refreshControl?.beginRefreshing()
+        NotificationCenter.default.addObserver(self, selector: #selector(filtersChanged), name: .contentFilterChanged, object: nil)
+        reloadCatalog()
+    }
+
+    @objc private func reloadCatalog() {
+        lastError = nil
+        loading = true
+        updateStatus()
         coordinator.loadData()
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh(_:)), name: .contentFilterChanged, object: nil)
-        
     }
-    
-    @objc func refresh(_ sender: Any) {
-        DispatchQueue.main.async {
-            self.coordinator.filterCategories(filter: self.coordinator.filter)
-            self.coordinator.loadData()
-            self.collectionView.refreshControl?.beginRefreshing()
-        }
+
+    @objc private func filtersChanged() {
+        coordinator.filterCategories(filter: searchBar.text ?? "")
+        reloadCatalog()
+    }
+
+    private func updateStatus() {
+        retryButton.isHidden = lastError == nil
+        if let message = lastError { statusLabel.text = message }
+        else if loading && coordinator.categories.isEmpty { statusLabel.text = "Loading…".localized }
+        else if coordinator.fromCache { statusLabel.text = "Cached catalog".localized }
+        else if coordinator.categories.isEmpty { statusLabel.text = "No data found".localized }
+        else { statusLabel.text = nil }
+        statusStack.isHidden = statusLabel.text == nil && retryButton.isHidden
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+}
+
+extension CategoriesViewController: UISearchBarDelegate {
+    func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+        coordinator.filterCategories(filter: searchText.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+        searchBar.resignFirstResponder()
     }
 }
 
-extension CategoriesViewController: UITextFieldDelegate{
-    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-        self.searchField.resignFirstResponder()
-        DispatchQueue.main.async {
-            self.coordinator.filterCategories(filter: textField.text ?? "")
-        }
-        return true
+extension CategoriesViewController: UITableViewDataSource, UITableViewDelegate {
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        coordinator?.categories.count ?? 0
     }
-}
 
-extension CategoriesViewController: UICollectionViewDelegate, UICollectionViewDataSource {
-    
-    func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath) -> UICollectionReusableView {
-        switch kind {
-        case UICollectionView.elementKindSectionHeader:
-
-            let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: TitleSectionHeaderReusableView.className, for: indexPath) as! TitleSectionHeaderReusableView
-            headerView.setupTitle(title: ("Categories".localized) + (coordinator.fromCache ? " · " + "Cached catalog".localized : ""))
-            
-            return headerView
-
-        case UICollectionView.elementKindSectionFooter:
-            return UICollectionReusableView()
-
-        default:
-            fatalError("Unexpected element kind")
-        }
-    }
-    
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        return self.coordinator.categories.count
-    }
-    
-    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: TitleCollectionViewCell.className, for: indexPath) as! TitleCollectionViewCell
-        cell.setup(title: self.coordinator.categories[indexPath.row].category?.capitalizingFirstLetter().replacingOccurrences(of: "-", with: " ") ?? "")
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let identifier = "category"
+        let cell = tableView.dequeueReusableCell(withIdentifier: identifier) ?? UITableViewCell(style: .default, reuseIdentifier: identifier)
+        let category = coordinator.categories[indexPath.row].category
+        var configuration = cell.defaultContentConfiguration()
+        configuration.text = category?.capitalizingFirstLetter().replacingOccurrences(of: "-", with: " ")
+        configuration.textProperties.numberOfLines = 0
+        configuration.textProperties.font = .preferredFont(forTextStyle: .body)
+        configuration.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 13, leading: 16, bottom: 13, trailing: 16)
+        cell.contentConfiguration = configuration
+        cell.accessoryType = category == selectedCategory ? .checkmark : .disclosureIndicator
+        cell.tintColor = ColorLayout.default_orange
         return cell
     }
-    
-    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        if let category = self.coordinator.categories[indexPath.row].category {
-            if coordinator.filter == "" {
-                CategoriesViewController.currentIndex = 0
-            }
-            else{
-                CategoriesViewController.currentIndex = indexPath.row
-            }
-            self.tabDelegate?.searchForCategory(category: category)
-            DispatchQueue.main.async {
-                self.navigationController?.popViewController(animated: true)
-            }
-        }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard coordinator.categories.indices.contains(indexPath.row),
+              let category = coordinator.categories[indexPath.row].category,
+              !ContentFilter.current.hides(category) else { return }
+        selectedCategory = category
+        searchBar.resignFirstResponder()
+        tabDelegate?.searchForCategory(category: category)
+        navigationController?.popViewController(animated: true)
     }
 }
 
 extension CategoriesViewController: CategoriesViewDelegate {
     func reloadView() {
-        DispatchQueue.main.async {
-            self.collectionView.refreshControl?.endRefreshing()
-            self.errorTextLabel.isHidden = true
-            self.collectionView.reloadData()
-            if CategoriesViewController.currentIndex > 0, self.coordinator.categories.indices.contains(CategoriesViewController.currentIndex) {
-                self.collectionView.scrollToItem(at: IndexPath(row: CategoriesViewController.currentIndex, section: 0), at: .centeredVertically, animated: false)
-            }
+        loading = false
+        lastError = nil
+        tableView.refreshControl?.endRefreshing()
+        tableView.reloadData()
+        updateStatus()
+        if !restoredPosition, coordinator.filter.isEmpty,
+           let selected = selectedCategory, let index = coordinator.categories.firstIndex(where: { $0.category == selected }) {
+            restoredPosition = true
+            tableView.layoutIfNeeded()
+            tableView.scrollToRow(at: IndexPath(row: index, section: 0), at: .middle, animated: false)
         }
     }
-    
+
     func onError(message: Error) {
-        DispatchQueue.main.async {
-            self.collectionView.refreshControl?.endRefreshing()
-            self.errorTextLabel.isHidden = !self.coordinator.categories.isEmpty
-            self.errorTextLabel.text = message.localizedDescription
-        }
+        loading = false
+        lastError = message.localizedDescription
+        tableView.refreshControl?.endRefreshing()
+        tableView.reloadData()
+        updateStatus()
     }
 }
-

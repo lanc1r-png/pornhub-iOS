@@ -118,7 +118,6 @@
 		ADD4DBA927329725005ECF79 /* UIView+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADD4DBA827329725005ECF79 /* UIView+Extensions.swift */; };
 		ADF1C4D2251CF97600FC0242 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADF1C4D1251CF97600FC0242 /* AppDelegate.swift */; };
 		ADF1C4D4251CF97600FC0242 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADF1C4D3251CF97600FC0242 /* SceneDelegate.swift */; };
-		ADF1C4D9251CF97600FC0242 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = ADF1C4D7251CF97600FC0242 /* Main.storyboard */; };
 		ADF1C4DB251CF97A00FC0242 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = ADF1C4DA251CF97A00FC0242 /* Assets.xcassets */; };
 		ADF1C4DE251CF97A00FC0242 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = ADF1C4DC251CF97A00FC0242 /* LaunchScreen.storyboard */; };
 		ADF1C4E8251D35B400FC0242 /* APIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADF1C4E7251D35B400FC0242 /* APIService.swift */; };
@@ -799,7 +798,6 @@
 				AD13B9BB27354D5E006676C2 /* AppIconArmony.png in Resources */,
 				AD13B9AE27354D5E006676C2 /* AppIconSport@3x.png in Resources */,
 				AD13B99E27354D5E006676C2 /* AppIconBase.png in Resources */,
-				ADF1C4D9251CF97600FC0242 /* Main.storyboard in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

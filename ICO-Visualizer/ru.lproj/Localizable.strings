@@ -75,3 +75,17 @@
 "Cached catalog" = "Из кеша";
 "Invalid request" = "Некорректный запрос";
 "Too many requests. Retry in %d s." = "Слишком много запросов. Повторите через %d сек.";
+
+"Bookmarks" = "Закладки";
+"Reels" = "Reels";
+"All categories" = "Все категории";
+"Compact grid" = "Компактные карточки";
+"Standard grid" = "Обычные карточки";
+"Large cards" = "Крупные карточки";
+"Card layout" = "Вид карточек";
+"Sort" = "Сортировка";
+"Period" = "Период";
+"Loading…" = "Загрузка…";
+"Add bookmark" = "Добавить в закладки";
+"Remove bookmark" = "Убрать из закладок";
+"General" = "Основные";

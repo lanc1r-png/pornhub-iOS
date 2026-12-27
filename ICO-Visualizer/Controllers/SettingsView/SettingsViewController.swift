@@ -38,7 +38,7 @@ extension SettingsViewController: UICollectionViewDelegate, UICollectionViewData
         case UICollectionView.elementKindSectionHeader:
 
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: TitleSectionHeaderReusableView.className, for: indexPath) as! TitleSectionHeaderReusableView
-            headerView.setupTitle(title: (indexPath.section == 0 ? "Settings" : "Content filters").localized)
+            headerView.setupTitle(title: (indexPath.section == 0 ? "General" : "Content filters").localized)
             
             return headerView
 
