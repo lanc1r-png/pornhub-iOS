@@ -1,65 +1,51 @@
-//
-//  StarsViewCoordinator.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 03/11/21.
-//  Copyright © 2021 Anonymous. All rights reserved.
-//
 import Foundation
 
-class StarsViewCoordinator {
-    
-    public var stars: [StarElement] = []
-    
+final class StarsViewCoordinator {
+    private(set) var stars: [StarElement] = []
     private var allStars: [StarElement] = []
-    
-    private var delegate: StarsViewControllerDelegate!
+    private weak var delegate: StarsViewControllerDelegate?
+    private var request: RequestHandle?
+    private var generation = UUID()
+    private var query = ""
+    private(set) var fromCache = false
 
-    init(_ delegate: StarsViewControllerDelegate) {
-        self.delegate = delegate
-    }
-    
-    func filterStars(filter: String){
-        if filter == "" {
-            self.stars = allStars
-            DispatchQueue.main.async {
-                self.delegate.reloadView()
-            }
+    init(_ delegate: StarsViewControllerDelegate) { self.delegate = delegate }
+    deinit { request?.cancel() }
+
+    func filterStars(filter: String) {
+        query = filter
+        stars = allStars.filter {
+            filter.isEmpty || $0.star?.starName?.localizedCaseInsensitiveContains(filter) == true
         }
-        else{
-            let filtered = allStars.filter( { $0.star?.starName?.lowercased().contains(filter.lowercased()) ?? false } )
-            self.stars = filtered
-            DispatchQueue.main.async {
-                self.delegate.reloadView()
-            }
-        }
+        delegate?.reloadView()
     }
-    
-    func loadData(){
-        self.allStars = []
-        self.stars = []
-        DispatchQueue.main.async {
-            APIService.shared.fetchStars { result in
-                switch result {
-                case .success(let stars):
-                    if let stars = stars.stars {
-                        for item in stars {
-                            self.stars.append(item)
-                        }
+
+    func loadData() {
+        request?.cancel()
+        generation = UUID()
+        let id = generation
+        var cached = false
+        request = APIService.shared.fetchStars(onCached: { cached = true }) { [weak self] result in
+            guard let self = self, self.generation == id else { return }
+            self.request = nil
+            switch result {
+            case .success(let response):
+                // Sorting a large catalog can block scrolling.
+                let items = response.stars ?? []
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    let sorted = items.filter { $0.star?.starName != nil }.sorted {
+                        (Int($0.star?.videosCountAll ?? "0") ?? 0) > (Int($1.star?.videosCountAll ?? "0") ?? 0)
                     }
-                    let orderedStars = self.stars.sorted(by: { Int($0.star?.videosCountAll ?? "0") ?? 0 > Int($1.star?.videosCountAll ?? "0") ?? 0 })
-                    self.stars = orderedStars
-                    self.allStars = self.stars
-                    DispatchQueue.main.async {
-                        self.delegate.reloadView()
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self = self, self.generation == id else { return }
+                        self.fromCache = cached
+                        self.allStars = sorted
+                        self.filterStars(filter: self.query)
                     }
-                case .failure(let error):
-                    print(error)
-                    self.delegate.onError(error: error)
                 }
+            case .failure(let error):
+                self.delegate?.onError(error: error)
             }
-
         }
-
     }
 }

@@ -4,11 +4,14 @@ final class ReelsViewCoordinator {
     private weak var delegate: ReelsViewControllerDelegate?
     private(set) var videos: [ReelElement] = []
     private var cursor = PageCursor()
+    private var request: RequestHandle?
+    deinit { request?.cancel() }
     var ended: Bool { cursor.ended }
 
     init(_ delegate: ReelsViewControllerDelegate) { self.delegate = delegate }
 
     func reloadAll() {
+        request?.cancel()
         cursor.reset()
         videos.removeAll()
         delegate?.reloadCollection()
@@ -19,32 +22,36 @@ final class ReelsViewCoordinator {
         guard let id = cursor.begin() else { return }
         let source = UserPreferences.shared.reelSource
         let filter = ContentFilter.current
-        func complete(_ rows: [ReelElement], received: Int) {
+        let complete: ([ReelElement], Int) -> Void = { [weak self] rows, received in
+            guard let self = self else { return }
             guard source == UserPreferences.shared.reelSource, filter == ContentFilter.current else { return }
-            var known = Set(videos.compactMap { $0.videoUrl })
+            var known = Set(self.videos.compactMap { $0.videoUrl })
             let fresh = rows.filter { row in
                 guard let url = row.videoUrl else { return false }
                 return known.insert(url).inserted
             }
             let more = fresh.isEmpty && received > 0 && skips < 2
-            guard cursor.finish(id, success: true, end: fresh.isEmpty && !more) else { return }
-            if more { loadMore(skips: skips + 1); return }
-            let start = videos.count
-            videos.append(contentsOf: fresh)
-            if videos.isEmpty {
-                delegate?.showReelsError("No data found".localized)
+            guard self.cursor.finish(id, success: true, end: fresh.isEmpty && !more) else { return }
+            self.request = nil
+            if more { self.loadMore(skips: skips + 1); return }
+            let start = self.videos.count
+            self.videos.append(contentsOf: fresh)
+            if self.videos.isEmpty {
+                self.delegate?.showReelsError("No data found".localized)
             } else {
-                delegate?.reloadView(newIndexs: (start..<videos.count).map { IndexPath(item: $0, section: 0) })
+                self.delegate?.reloadView(newIndexs: (start..<self.videos.count).map { IndexPath(item: $0, section: 0) })
             }
         }
-        func fail(_ error: Error) {
-            guard cursor.finish(id, success: false) else { return }
-            delegate?.showReelsError(error.localizedDescription)
+        let fail: (Error) -> Void = { [weak self] error in
+            guard let self = self else { return }
+            guard self.cursor.finish(id, success: false) else { return }
+            self.request = nil
+            self.delegate?.showReelsError(error.localizedDescription)
         }
 
         switch source {
         case .redgifs:
-            APIService.shared.fetchRedgifs(page: cursor.next) { result in
+            request = APIService.shared.fetchRedgifs(page: cursor.next) { result in
                 switch result {
                 case .failure(let error): fail(error)
                 case .success(let response):
@@ -63,11 +70,11 @@ final class ReelsViewCoordinator {
                             likes: gif.likes?.int, views: gif.views?.int, tags: gif.tags, verified: gif.verified,
                             externalUrl: profile, duration: gif.duration?.int, width: gif.width?.int, height: gif.height?.int)
                     }
-                    complete(rows, received: gifs.count)
+                    complete(rows, gifs.count)
                 }
             }
         case .xxxtik:
-            APIService.shared.fetchTikFeeds(cursor: cursor.next) { result in
+            request = APIService.shared.fetchTikFeeds(cursor: cursor.next) { result in
                 switch result {
                 case .failure(let error): fail(error)
                 case .success(let response):
@@ -83,11 +90,11 @@ final class ReelsViewCoordinator {
                             verified: post.author?.emailVerified, externalUrl: profile ?? post.source,
                             duration: nil, width: post.width, height: post.height)
                     }
-                    complete(rows, received: posts.count)
+                    complete(rows, posts.count)
                 }
             }
         case .tikporn:
-            APIService.shared.fetchTikPornFeeds(count: 7) { result in
+            request = APIService.shared.fetchTikPornFeeds(count: 7) { result in
                 switch result {
                 case .failure(let error): fail(error)
                 case .success(let posts):
@@ -101,7 +108,7 @@ final class ReelsViewCoordinator {
                             likes: Int(post.likeCount ?? ""), views: nil, tags: tags, verified: nil,
                             externalUrl: profile, duration: nil, width: nil, height: nil)
                     }
-                    complete(rows, received: posts.count)
+                    complete(rows, posts.count)
                 }
             }
         }

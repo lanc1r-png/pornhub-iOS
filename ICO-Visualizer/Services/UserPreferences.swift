@@ -75,6 +75,9 @@ class UserPreferences{
 
 class UserBookmakrs {
     static let shared = UserBookmakrs()
+    // All consumers are UI controllers. Cache decoded data for cell membership checks.
+    private var videoSnapshot: (raw: String, rows: [Video], ids: Set<String?>)?
+    private var starSnapshot: (raw: String, rows: [Star], names: Set<String?>)?
     
     func saveVideoToBookmark(video: Video){
         if self.checkVideoBookmarksCointain(video){
@@ -91,31 +94,31 @@ class UserBookmakrs {
         self.serializeVideosToUserDefaults(bookmarks)
     }
     
-    func getVideosBookmarks() -> [Video]{
-        do {
-            if let jsonString = UserDefaults.standard.string(forKey: "videobookmarks")?.data(using: .utf8) {
-                let result = try JSONDecoder().decode([Video].self, from: jsonString)
-                return result
-            }
+    func getVideosBookmarks() -> [Video] {
+        guard let raw = UserDefaults.standard.string(forKey: "videobookmarks") else {
+            videoSnapshot = nil
+            return []
         }
-        catch{
-            print(error)
+        if let snapshot = videoSnapshot, snapshot.raw == raw { return snapshot.rows }
+        guard let result = try? JSONDecoder().decode([Video].self, from: Data(raw.utf8)) else {
+            videoSnapshot = nil
+            return []
         }
-        
-        return []
+        videoSnapshot = (raw, result, Set(result.map { $0.videoID }))
+        return result
     }
-    
-    
+
     func checkVideoBookmarksCointain(_ video: Video) -> Bool {
-        return self.getVideosBookmarks().first(where: { $0.videoID == video.videoID }) != nil
+        _ = getVideosBookmarks()
+        return videoSnapshot?.ids.contains(video.videoID) == true
     }
-    
+
     private func serializeVideosToUserDefaults(_ videos: [Video]){
         do {
             let result = try JSONEncoder().encode(videos)
             let resultString = String(data: result, encoding: .utf8)
             UserDefaults.standard.set(resultString, forKey: "videobookmarks")
-            UserDefaults.standard.synchronize()
+            videoSnapshot = nil
             NotificationCenter.default.post(name: .didUpdateBookmarks, object: nil)
         }
         catch {
@@ -138,30 +141,31 @@ class UserBookmakrs {
         self.serializeStarsToUserDefaults(bookmarks)
     }
     
-    func getStarsBookmarks() -> [Star]{
-        do {
-            if let jsonString = UserDefaults.standard.string(forKey: "starsbookmarks")?.data(using: .utf8) {
-                let result = try JSONDecoder().decode([Star].self, from: jsonString)
-                return result
-            }
+    func getStarsBookmarks() -> [Star] {
+        guard let raw = UserDefaults.standard.string(forKey: "starsbookmarks") else {
+            starSnapshot = nil
+            return []
         }
-        catch{
-            print(error)
+        if let snapshot = starSnapshot, snapshot.raw == raw { return snapshot.rows }
+        guard let result = try? JSONDecoder().decode([Star].self, from: Data(raw.utf8)) else {
+            starSnapshot = nil
+            return []
         }
-        
-        return []
+        starSnapshot = (raw, result, Set(result.map { $0.starName }))
+        return result
     }
-    
+
     func checkStarBookmarksCointain(_ star: Star) -> Bool {
-        return self.getStarsBookmarks().first(where: { $0.starName == star.starName }) != nil
+        _ = getStarsBookmarks()
+        return starSnapshot?.names.contains(star.starName) == true
     }
-    
+
     private func serializeStarsToUserDefaults(_ stars: [Star]){
         do {
             let result = try JSONEncoder().encode(stars)
             let resultString = String(data: result, encoding: .utf8)
             UserDefaults.standard.set(resultString, forKey: "starsbookmarks")
-            UserDefaults.standard.synchronize()
+            starSnapshot = nil
             NotificationCenter.default.post(name: .didUpdateBookmarks, object: nil)
         }
         catch {

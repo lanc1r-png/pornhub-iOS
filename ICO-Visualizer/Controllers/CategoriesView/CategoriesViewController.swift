@@ -92,8 +92,7 @@ class CategoriesViewController: BaseViewController {
     
     @objc func refresh(_ sender: Any) {
         DispatchQueue.main.async {
-            self.coordinator.categories = []
-            self.collectionView.reloadData()
+            self.coordinator.filterCategories(filter: self.coordinator.filter)
             self.coordinator.loadData()
             self.collectionView.refreshControl?.beginRefreshing()
         }
@@ -117,7 +116,7 @@ extension CategoriesViewController: UICollectionViewDelegate, UICollectionViewDa
         case UICollectionView.elementKindSectionHeader:
 
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: TitleSectionHeaderReusableView.className, for: indexPath) as! TitleSectionHeaderReusableView
-            headerView.setupTitle(title: "Categories".localized)
+            headerView.setupTitle(title: ("Categories".localized) + (coordinator.fromCache ? " · " + "Cached catalog".localized : ""))
             
             return headerView
 
@@ -170,7 +169,7 @@ extension CategoriesViewController: CategoriesViewDelegate {
     func onError(message: Error) {
         DispatchQueue.main.async {
             self.collectionView.refreshControl?.endRefreshing()
-            self.errorTextLabel.isHidden = false
+            self.errorTextLabel.isHidden = !self.coordinator.categories.isEmpty
             self.errorTextLabel.text = message.localizedDescription
         }
     }

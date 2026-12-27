@@ -57,21 +57,24 @@ extension ReelSourceSelectionViewController: UICollectionViewDelegate, UICollect
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let selectIconCell = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
         if indexPath.row == 0 {
-            selectIconCell.setup(title: "Redgifs") {
+            selectIconCell.setup(title: "Redgifs") { [weak self] in
+                guard let self = self else { return }
                 UserPreferences.shared.reelSource = self.sources[indexPath.row]
                 NotificationCenter.default.post(name: .didChangeReelPreference, object: nil)
                 self.navigationController?.popViewController(animated: true)
             }
         }
         else if indexPath.row == 1 {
-            selectIconCell.setup(title: "XXX Tik") {
+            selectIconCell.setup(title: "XXX Tik") { [weak self] in
+                guard let self = self else { return }
                 UserPreferences.shared.reelSource = self.sources[indexPath.row]
                 NotificationCenter.default.post(name: .didChangeReelPreference, object: nil)
                 self.navigationController?.popViewController(animated: true)
             }
         }
         else if indexPath.row == 2 {
-            selectIconCell.setup(title: "Tik Porn") {
+            selectIconCell.setup(title: "Tik Porn") { [weak self] in
+                guard let self = self else { return }
                 UserPreferences.shared.reelSource = self.sources[indexPath.row]
                 NotificationCenter.default.post(name: .didChangeReelPreference, object: nil)
                 self.navigationController?.popViewController(animated: true)

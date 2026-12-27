@@ -33,6 +33,12 @@ class StarCollectionViewCell: UICollectionViewCell {
         }
     }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        thumbImageView.sd_cancelCurrentImageLoad()
+        thumbImageView.image = nil
+    }
+
     func setup(star: Star){
         if let thumbUrl = star.starThumb, let url = URL(string: thumbUrl) {
             thumbImageView.sd_setImage(with: url, placeholderImage: nil, options: [.retryFailed, .scaleDownLargeImages], completed: nil)

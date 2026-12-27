@@ -147,10 +147,10 @@ extension StarsViewController: UICollectionViewDelegate, UICollectionViewDataSou
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: TitleSectionHeaderReusableView.className, for: indexPath) as! TitleSectionHeaderReusableView
             
             if self.coordinator.stars.count == 0 {
-                headerView.setupTitle(title: "")
+                headerView.setupTitle(title: ("") + (coordinator.fromCache ? " · " + "Cached catalog".localized : ""))
             }
             else{
-                headerView.setupTitle(title: "Pornstars".localized)
+                headerView.setupTitle(title: ("Pornstars".localized) + (coordinator.fromCache ? " · " + "Cached catalog".localized : ""))
             }
             return headerView
 
@@ -202,7 +202,7 @@ extension StarsViewController: StarsViewControllerDelegate {
     
     func onError(error: Error) {
         self.collectionView.refreshControl?.endRefreshing()
-        self.errorTextLabel.isHidden = false
+        self.errorTextLabel.isHidden = !self.coordinator.stars.isEmpty
         self.errorTextLabel.text = error.localizedDescription
     }
 }

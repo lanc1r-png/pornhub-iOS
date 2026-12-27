@@ -38,6 +38,11 @@ class NavigationButtonCollectionViewCell: FullWidthCollectionViewCell {
 
     }
     
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        tapAction = nil
+    }
+
     @objc func handleTap(_ sender: UITapGestureRecognizer? = nil) {
         self.tapAction?()
     }

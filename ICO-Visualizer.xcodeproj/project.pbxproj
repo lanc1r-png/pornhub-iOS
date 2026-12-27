@@ -17,6 +17,8 @@
 		AD13B93527354362006676C2 /* ToggleCollectionViewCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD13B93327354361006676C2 /* ToggleCollectionViewCell.swift */; };
 		AD13B937273543E3006676C2 /* UserPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD13B936273543E3006676C2 /* UserPreferences.swift */; };
 		BC13B937273543E3006676C2 /* ContentFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC13B936273543E3006676C2 /* ContentFilter.swift */; };
+		BE13B937273543E3006676C2 /* CatalogCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE13B936273543E3006676C2 /* CatalogCache.swift */; };
+		BD13B937273543E3006676C2 /* NetworkClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD13B936273543E3006676C2 /* NetworkClient.swift */; };
 		AD13B99D27354D5E006676C2 /* AppIconSphere@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B97C27354D5E006676C2 /* AppIconSphere@3x.png */; };
 		AD13B99E27354D5E006676C2 /* AppIconBase.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B97D27354D5E006676C2 /* AppIconBase.png */; };
 		AD13B99F27354D5E006676C2 /* AppIconBase4@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B97E27354D5E006676C2 /* AppIconBase4@2x.png */; };
@@ -124,6 +126,8 @@
 		AC0000000000000000000C02 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000B02 /* InfoPlist.strings */; };
 		AC0000000000000000000C03 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A05 /* Glass.swift */; };
 		AC0000000000000000000C04 /* VideoDetailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A06 /* VideoDetailViewController.swift */; };
+		AC0000000000000000000C62 /* VideoExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A62 /* VideoExtras.swift */; };
+		AC0000000000000000000C61 /* VideoDetailComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A61 /* VideoDetailComponents.swift */; };
 		AC0000000000000000000C05 /* ReelOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A07 /* ReelOverlayView.swift */; };
 		AC0000000000000000000C06 /* VideoScraper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A08 /* VideoScraper.swift */; };
 		AC0000000000000000000C07 /* ChannelViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A09 /* ChannelViewController.swift */; };
@@ -140,6 +144,8 @@
 		AD13B93327354361006676C2 /* ToggleCollectionViewCell.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ToggleCollectionViewCell.swift; sourceTree = "<group>"; };
 		AD13B936273543E3006676C2 /* UserPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserPreferences.swift; sourceTree = "<group>"; };
 		BC13B936273543E3006676C2 /* ContentFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentFilter.swift; sourceTree = "<group>"; };
+		BE13B936273543E3006676C2 /* CatalogCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogCache.swift; sourceTree = "<group>"; };
+		BD13B936273543E3006676C2 /* NetworkClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkClient.swift; sourceTree = "<group>"; };
 		AD13B97C27354D5E006676C2 /* AppIconSphere@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "AppIconSphere@3x.png"; sourceTree = "<group>"; };
 		AD13B97D27354D5E006676C2 /* AppIconBase.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = AppIconBase.png; sourceTree = "<group>"; };
 		AD13B97E27354D5E006676C2 /* AppIconBase4@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "AppIconBase4@2x.png"; sourceTree = "<group>"; };
@@ -253,6 +259,8 @@
 		AC0000000000000000000A04 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		AC0000000000000000000A05 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Glass.swift; path = "ICO-Visualizer/Extensions/Glass.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A06 /* VideoDetailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoDetailViewController.swift; path = "ICO-Visualizer/Controllers/VideoPreview/VideoDetailViewController.swift"; sourceTree = SOURCE_ROOT; };
+		AC0000000000000000000A62 /* VideoExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoExtras.swift; path = "ICO-Visualizer/Services/VideoExtras.swift"; sourceTree = SOURCE_ROOT; };
+		AC0000000000000000000A61 /* VideoDetailComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoDetailComponents.swift; path = "ICO-Visualizer/Controllers/VideoPreview/VideoDetailComponents.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A07 /* ReelOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReelOverlayView.swift; path = "ICO-Visualizer/Controllers/Cells/ReelCell/ReelOverlayView.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A08 /* VideoScraper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoScraper.swift; path = "ICO-Visualizer/Extensions/VideoScraper.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A09 /* ChannelViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChannelViewController.swift; path = "ICO-Visualizer/Controllers/VideoPreview/ChannelViewController.swift"; sourceTree = SOURCE_ROOT; };
@@ -446,6 +454,8 @@
 				AC0000000000000000000A08 /* VideoScraper.swift */,
 				AC0000000000000000000A07 /* ReelOverlayView.swift */,
 				AC0000000000000000000A06 /* VideoDetailViewController.swift */,
+				AC0000000000000000000A62 /* VideoExtras.swift */,
+				AC0000000000000000000A61 /* VideoDetailComponents.swift */,
 				AC0000000000000000000A05 /* Glass.swift */,
 				AD5BC85227329EBD004898BB /* BaseViewController.swift */,
 				AD8B0D67251E24B000566B9B /* BaseNavigationController.swift */,
@@ -659,6 +669,8 @@
 				AD5BC84B27329E15004898BB /* APIServiceError.swift */,
 				AD13B936273543E3006676C2 /* UserPreferences.swift */,
 				BC13B936273543E3006676C2 /* ContentFilter.swift */,
+				BE13B936273543E3006676C2 /* CatalogCache.swift */,
+				BD13B936273543E3006676C2 /* NetworkClient.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -844,10 +856,14 @@
 				AC0000000000000000000C06 /* VideoScraper.swift in Sources */,
 				AC0000000000000000000C05 /* ReelOverlayView.swift in Sources */,
 				AC0000000000000000000C04 /* VideoDetailViewController.swift in Sources */,
+				AC0000000000000000000C62 /* VideoExtras.swift in Sources */,
+				AC0000000000000000000C61 /* VideoDetailComponents.swift in Sources */,
 				AC0000000000000000000C03 /* Glass.swift in Sources */,
 				AD5BC8692732D368004898BB /* CategoriesModel.swift in Sources */,
 				AD13B937273543E3006676C2 /* UserPreferences.swift in Sources */,
 				BC13B937273543E3006676C2 /* ContentFilter.swift in Sources */,
+				BE13B937273543E3006676C2 /* CatalogCache.swift in Sources */,
+				BD13B937273543E3006676C2 /* NetworkClient.swift in Sources */,
 				AD5BC86C2732D48B004898BB /* TitleCollectionViewCell.swift in Sources */,
 				AD5BC8782732E1A5004898BB /* StarsViewController.swift in Sources */,
 				AD817112273ADF4600F1E22F /* Notification+Extensions.swift in Sources */,

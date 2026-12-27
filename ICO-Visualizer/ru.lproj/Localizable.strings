@@ -71,3 +71,7 @@
 "Hide trans videos" = "Скрывать транс-видео";
 "Content filters" = "Фильтры видео и Reels";
 "Retry loading" = "Повторить загрузку";
+
+"Cached catalog" = "Из кеша";
+"Invalid request" = "Некорректный запрос";
+"Too many requests. Retry in %d s." = "Слишком много запросов. Повторите через %d сек.";

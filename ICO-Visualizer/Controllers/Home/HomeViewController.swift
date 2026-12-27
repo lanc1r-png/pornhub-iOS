@@ -15,6 +15,9 @@ class HomeViewController: BaseViewController {
     private var coordinator: HomeViewCoordinator!
     private var loadingData = false
     private var searchGlass: UIVisualEffectView?
+    private var prefetchGeneration = UUID()
+    private var prefetchTokens: [IndexPath: (id: UUID, token: SDWebImagePrefetchToken)] = [:]
+    private let imagePrefetcher = SDWebImagePrefetcher(imageManager: SDWebImageManager.shared)
 
     // Sorting (like the original site)
     private let sortOptions: [(title: String, key: String, hasPeriod: Bool)] = [
@@ -174,6 +177,7 @@ class HomeViewController: BaseViewController {
     }
 
     private func applySort() {
+        cancelAllPrefetches()
         refreshSortBar()
         errorTextLabel.isHidden = true
         loadingData = true
@@ -187,6 +191,9 @@ class HomeViewController: BaseViewController {
         guard coordinator == nil else { return }
         self.collectionView.setupView(self)
         self.collectionView.prefetchDataSource = self
+        collectionView.alwaysBounceVertical = true
+        imagePrefetcher.maxConcurrentPrefetchCount = 2
+        imagePrefetcher.options = [.lowPriority, .scaleDownLargeImages]
         self.tabDelegate?.setHeader()
         
         if let flowLayout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
@@ -258,6 +265,7 @@ class HomeViewController: BaseViewController {
     
     @objc func refresh(_ sender: Any) {
         DispatchQueue.main.async {
+            self.cancelAllPrefetches()
             self.loadingData = true
             self.coordinator.reload()
             self.collectionView.refreshControl?.beginRefreshing()
@@ -266,6 +274,7 @@ class HomeViewController: BaseViewController {
     
     @objc private func filtersChanged() {
         guard let coordinator = coordinator else { return }
+        cancelAllPrefetches()
         loadingData = true
         errorTextLabel.isHidden = true
         let filter = ContentFilter.current
@@ -280,6 +289,7 @@ class HomeViewController: BaseViewController {
     }
 
     func searchForCategory(category: String){
+        cancelAllPrefetches()
         self.searchField.text = ""
         self.loadingData = true
         self.collectionView.refreshControl?.beginRefreshing()
@@ -295,7 +305,24 @@ class HomeViewController: BaseViewController {
         }
     }
     
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        cancelAllPrefetches()
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        cancelAllPrefetches()
+    }
+
+    private func cancelAllPrefetches() {
+        prefetchGeneration = UUID()
+        prefetchTokens.values.forEach { $0.token.cancel() }
+        prefetchTokens.removeAll()
+    }
+
     deinit {
+        cancelAllPrefetches()
         NotificationCenter.default.removeObserver(self)
     }
 }
@@ -304,6 +331,7 @@ extension HomeViewController: UITextFieldDelegate{
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         self.searchField.resignFirstResponder()
         DispatchQueue.main.async {
+            self.cancelAllPrefetches()
             self.loadingData = true
             self.collectionView.refreshControl?.beginRefreshing()
             self.collectionView.bottomRefreshControl?.beginRefreshing()
@@ -328,7 +356,7 @@ extension HomeViewController: UICollectionViewDelegate, UICollectionViewDataSour
             else if !self.coordinator.category.nilOrEmpty {
                 titleText = String(format: "%@ Videos".localized, self.coordinator.category!.capitalizingFirstLetter().replacingOccurrences(of: "-", with: " ").localized)
             }
-            headerView.setupTitle(title: titleText)
+            headerView.setupTitle(title: coordinator.fromCache ? titleText + " · " + "Cached catalog".localized : titleText)
             
             return headerView
 
@@ -362,7 +390,7 @@ extension HomeViewController: UICollectionViewDelegate, UICollectionViewDataSour
     
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         let lastElement = (self.coordinator.videos.count + 1) - 1
-        if !loadingData && !coordinator.ended && lastElement > 0 && indexPath.row == lastElement {
+        if !loadingData && !coordinator.ended && !coordinator.fromCache && lastElement > 0 && indexPath.row == lastElement {
             collectionView.bottomRefreshControl?.beginRefreshing()
             loadingData = true
             self.coordinator.loadData()
@@ -415,11 +443,23 @@ extension HomeViewController: UICollectionViewDelegateFlowLayout {
 
 extension HomeViewController: UICollectionViewDataSourcePrefetching {
     func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
-        let urls: [URL] = indexPaths.compactMap { path in
-            let i = path.row - 1
-            guard i >= 0, i < coordinator.videos.count, let t = coordinator.videos[i].thumb else { return nil }
-            return URL(string: t)
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled, view.window != nil else { return }
+        for path in indexPaths where prefetchTokens.count < 8 && prefetchTokens[path] == nil {
+            let i = path.item - 1
+            guard coordinator.videos.indices.contains(i),
+                  let thumb = coordinator.videos[i].thumb ?? coordinator.videos[i].defaultThumb,
+                  let url = URL(string: thumb) else { continue }
+            let generation = prefetchGeneration
+            let id = UUID()
+            if let token = imagePrefetcher.prefetchURLs([url], progress: nil, completed: { [weak self] _, _ in
+                guard let self = self, self.prefetchGeneration == generation,
+                      self.prefetchTokens[path]?.id == id else { return }
+                self.prefetchTokens.removeValue(forKey: path)
+            }) { prefetchTokens[path] = (id, token) }
         }
-        SDWebImagePrefetcher.shared.prefetchURLs(urls)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
+        for path in indexPaths { prefetchTokens.removeValue(forKey: path)?.token.cancel() }
     }
 }

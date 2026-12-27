@@ -4,6 +4,9 @@ final class StarViewCoordinator {
     private weak var delegate: StarViewControllerDelegate?
     private(set) var star: Star
     private(set) var images: [String] = []
+    private var videoRequest: RequestHandle?
+    private var photoRequest: RequestHandle?
+    deinit { videoRequest?.cancel(); photoRequest?.cancel() }
     private var videoCursor = PageCursor()
     private var photoCursor = PageCursor()
     var imagesEnded: Bool { photoCursor.ended }
@@ -16,6 +19,7 @@ final class StarViewCoordinator {
     }
 
     func reloadVideos() {
+        videoRequest?.cancel()
         videoCursor.reset()
         star.starVideos = []
         delegate?.videosCompleted = false
@@ -25,7 +29,7 @@ final class StarViewCoordinator {
     func loadVideos(skips: Int = 0) {
         guard let name = star.starName else { delegate?.reloadView("No data found".localized); return }
         guard let id = videoCursor.begin() else { return }
-        APIService.shared.getStarVideos(starName: name, page: videoCursor.next) { [weak self] result in
+        videoRequest = APIService.shared.getStarVideos(starName: name, page: videoCursor.next) { [weak self] result in
             guard let self = self else { return }
             switch result {
             case .success(let videos):
@@ -33,6 +37,7 @@ final class StarViewCoordinator {
                 let visible = videos.filter { !filter.hides($0) }
                 let more = !videos.isEmpty && visible.isEmpty && skips < 3
                 guard self.videoCursor.finish(id, success: true, end: visible.isEmpty && !more) else { return }
+                self.videoRequest = nil
                 if more { self.loadVideos(skips: skips + 1); return }
                 var existing = self.star.starVideos ?? []
                 var seen = Set(existing.compactMap { $0.videoID })
@@ -45,6 +50,7 @@ final class StarViewCoordinator {
                 self.delegate?.reloadView(existing.isEmpty ? "No data found".localized : nil)
             case .failure(let error):
                 guard self.videoCursor.finish(id, success: false) else { return }
+                self.videoRequest = nil
                 self.delegate?.reloadView(error.localizedDescription)
             }
         }
@@ -53,16 +59,18 @@ final class StarViewCoordinator {
     func loadImages() {
         guard let name = star.starName else { delegate?.reloadImages("No data found".localized); return }
         guard let id = photoCursor.begin() else { return }
-        APIService.shared.getStarImages(offSet: photoCursor.next, starName: name) { [weak self] result in
+        photoRequest = APIService.shared.getStarImages(offSet: photoCursor.next, starName: name) { [weak self] result in
             guard let self = self else { return }
             switch result {
             case .success(let items):
                 let urls = items.compactMap { $0.tURL460 }.filter { URL(string: $0)?.host != nil }
                 guard self.photoCursor.finish(id, success: true, end: urls.isEmpty) else { return }
+                self.photoRequest = nil
                 self.images.append(contentsOf: urls)
                 self.delegate?.reloadImages(self.images.isEmpty ? "No data found".localized : nil)
             case .failure(let error):
                 guard self.photoCursor.finish(id, success: false) else { return }
+                self.photoRequest = nil
                 self.delegate?.reloadImages(error.localizedDescription)
             }
         }

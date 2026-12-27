@@ -342,7 +342,8 @@ extension StarViewController: UICollectionViewDelegate, UICollectionViewDataSour
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         if indexPath.row == 0 {
             let navCell = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
-            navCell.setup(title: collectionView == self.collectionView ? "Photos".localized : "Videos".localized) {
+            navCell.setup(title: collectionView == self.collectionView ? "Photos".localized : "Videos".localized) { [weak self] in
+                guard let self = self else { return }
                 if self.contentType == .videos {
                     self.contentType = .images
                 }

@@ -6,3 +6,7 @@
 "Hide trans videos" = "Hide trans videos";
 "Content filters" = "Video and Reels filters";
 "Retry loading" = "Retry loading";
+
+"Cached catalog" = "Cached";
+"Invalid request" = "Invalid request";
+"Too many requests. Retry in %d s." = "Too many requests. Retry in %d s.";

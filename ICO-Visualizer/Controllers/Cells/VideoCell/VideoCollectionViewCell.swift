@@ -20,6 +20,8 @@ class VideoCollectionViewCell: FullWidthCollectionViewCell {
     @IBOutlet weak var gradientView: UIView!
     @IBOutlet weak var bookmarkIcon: UIImageView!
     
+    private var representedURL: URL?
+
     let gradient: CAGradientLayer = {
         return CAGradientLayer()
     }()
@@ -56,11 +58,23 @@ class VideoCollectionViewCell: FullWidthCollectionViewCell {
         }
     }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        representedURL = nil
+        thumbImageView.sd_cancelCurrentImageLoad()
+        thumbImageView.image = nil
+        transform = .identity
+    }
+
     func setup(video: Video){
+        thumbImageView.sd_cancelCurrentImageLoad()
+        representedURL = nil
+        thumbImageView.image = nil
         if let thumbUrl = video.thumb ?? video.defaultThumb, let url = URL(string: thumbUrl) {
+            representedURL = url
             thumbImageView.sd_imageIndicator = nil
-            thumbImageView.sd_setImage(with: url, placeholderImage: nil, options: [.retryFailed, .scaleDownLargeImages, .highPriority, .avoidAutoSetImage], completed: { [weak self] image, _, cacheType, _ in
-                guard let self = self, let image = image else { return }
+            thumbImageView.sd_setImage(with: url, placeholderImage: nil, options: [.retryFailed, .scaleDownLargeImages, .avoidAutoSetImage], completed: { [weak self] image, _, cacheType, _ in
+                guard let self = self, self.representedURL == url, let image = image else { return }
                 if cacheType == .none {
                     UIView.transition(with: self.thumbImageView, duration: 0.2, options: .transitionCrossDissolve, animations: { self.thumbImageView.image = image })
                 } else {

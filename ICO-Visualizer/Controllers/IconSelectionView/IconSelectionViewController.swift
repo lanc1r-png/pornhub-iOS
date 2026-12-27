@@ -57,13 +57,15 @@ extension IconSelectionViewController: UICollectionViewDelegate, UICollectionVie
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let selectIconCell = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
         if indexPath.row == 0 {
-            selectIconCell.setup(title: "Default Icon".localized) {
+            selectIconCell.setup(title: "Default Icon".localized) { [weak self] in
+                guard let self = self else { return }
                 UIApplication.shared.setAlternateIconName(nil) { (error) in }
                 self.navigationController?.popViewController(animated: true)
             }
         }
         else{
-            selectIconCell.setup(title: self.icons[indexPath.row - 1]) {
+            selectIconCell.setup(title: self.icons[indexPath.row - 1]) { [weak self] in
+                guard let self = self else { return }
                 UIApplication.shared.setAlternateIconName(self.icons[indexPath.row - 1]) { (error) in }
                 self.navigationController?.popViewController(animated: true)
             }

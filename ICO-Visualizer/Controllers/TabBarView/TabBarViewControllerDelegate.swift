@@ -7,7 +7,7 @@
 
 import Foundation
 
-protocol TabBarViewControllerDelegate {
+protocol TabBarViewControllerDelegate: AnyObject {
     func setPage(index: Int)
     func searchForCategory(category: String)
     func setHeader()

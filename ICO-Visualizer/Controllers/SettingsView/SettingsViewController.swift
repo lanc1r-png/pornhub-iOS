@@ -70,7 +70,8 @@ extension SettingsViewController: UICollectionViewDelegate, UICollectionViewData
         }
         if indexPath.row == 1{
             let iconSelectionCell = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
-            iconSelectionCell.setup(title: "Select App Icon".localized) {
+            iconSelectionCell.setup(title: "Select App Icon".localized) { [weak self] in
+                guard let self = self else { return }
                 let iconSelectionVc = IconSelectionViewController()
                 self.navigationController?.pushViewController(iconSelectionVc, animated: true)
             }
@@ -78,7 +79,8 @@ extension SettingsViewController: UICollectionViewDelegate, UICollectionViewData
         }
         if indexPath.row == 2{
             let iconSelectionCell = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
-            iconSelectionCell.setup(title: "Setup a fake PIN".localized) {
+            iconSelectionCell.setup(title: "Setup a fake PIN".localized) { [weak self] in
+                guard let self = self else { return }
                 let pinVc = PinSetupViewController()
                 pinVc.pinType = .fakePin
                 self.navigationController?.pushViewController(pinVc, animated: true)
@@ -87,7 +89,8 @@ extension SettingsViewController: UICollectionViewDelegate, UICollectionViewData
         }
         if indexPath.row == 3{
             let iconSelectionCell = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
-            iconSelectionCell.setup(title: "Select Reels source".localized) {
+            iconSelectionCell.setup(title: "Select Reels source".localized) { [weak self] in
+                guard let self = self else { return }
                 let pinVc = ReelSourceSelectionViewController()
                 self.navigationController?.pushViewController(pinVc, animated: true)
             }

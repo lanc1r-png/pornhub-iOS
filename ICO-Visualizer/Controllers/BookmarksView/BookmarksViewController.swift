@@ -10,15 +10,17 @@ import UIKit
 
 class BookmarksViewController: BaseViewController {
     
-    private var videoBookmarks: [Video] {
+    private var videoBookmarks: [Video] = []
+    private var starsBookmarks: [Star] = []
+
+    private func refreshSnapshot() {
         let filter = ContentFilter.current
-        return UserBookmakrs.shared.getVideosBookmarks().reversed().filter { !filter.hides($0) }
+        videoBookmarks = UserBookmakrs.shared.getVideosBookmarks().reversed().filter { !filter.hides($0) }
+        starsBookmarks = Array(UserBookmakrs.shared.getStarsBookmarks().reversed())
+        collectionView.reloadData()
+        checkIfHaveBookmarks()
     }
-    
-    private var starsBookmarks: [Star] {
-        return UserBookmakrs.shared.getStarsBookmarks().reversed()
-    }
-    
+
     override func viewDidLoad() {
         super.viewDidLoad()
         collectionView.setupView(self)
@@ -34,10 +36,9 @@ class BookmarksViewController: BaseViewController {
             flowLayout.invalidateLayout()
         }
         
-        collectionView.reloadData()
+        refreshSnapshot()
         NotificationCenter.default.addObserver(self, selector: #selector(onDidUpdateBookmarks(_:)), name: .didUpdateBookmarks, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(onDidUpdateBookmarks(_:)), name: .contentFilterChanged, object: nil)
-        checkIfHaveBookmarks()
     }
     
     private func checkIfHaveBookmarks(){
@@ -48,8 +49,7 @@ class BookmarksViewController: BaseViewController {
     @objc func onDidUpdateBookmarks(_ notification: Notification)
     {
         DispatchQueue.main.async {
-            self.collectionView.reloadData()
-            self.checkIfHaveBookmarks()
+            self.refreshSnapshot()
         }
     }
     
@@ -97,7 +97,8 @@ extension BookmarksViewController: UICollectionViewDelegate, UICollectionViewDat
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         if indexPath.section == 0{
             let starCell = collectionView.dequeueReusableCell(withReuseIdentifier: StarsCarouselCollectionViewCell.className, for: indexPath) as! StarsCarouselCollectionViewCell
-            starCell.setup(stars: self.starsBookmarks, onItemSelect: { index in
+            starCell.setup(stars: self.starsBookmarks, onItemSelect: { [weak self] index in
+                guard let self = self else { return }
                 let vc = StarViewController()
                 vc.tabDelegate = self.tabDelegate
                 let stars = self.starsBookmarks
@@ -113,7 +114,7 @@ extension BookmarksViewController: UICollectionViewDelegate, UICollectionViewDat
     }
     
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        if indexPath.section == 1 {
+        if indexPath.section == 1, videoBookmarks.indices.contains(indexPath.item) {
             VideoPreviewViewController.present(fromView: self, video: self.videoBookmarks[indexPath.row], delegate: self.tabDelegate)
         }
     }

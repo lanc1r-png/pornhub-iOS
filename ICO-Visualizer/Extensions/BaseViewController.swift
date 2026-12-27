@@ -9,7 +9,7 @@ import UIKit
 
 class BaseViewController: UIViewController {
     var collectionView: UICollectionView!
-    var tabDelegate: TabBarViewControllerDelegate?
+    weak var tabDelegate: TabBarViewControllerDelegate?
     
     let errorTextLabel: UILabel = {
         let label = UILabel()

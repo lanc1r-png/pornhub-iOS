@@ -93,7 +93,9 @@ private final class OwnerVideoCell: UICollectionViewCell {
 final class ChannelViewController: UIViewController {
 
     private let owner: VideoOwner
-    private let tabDelegate: TabBarViewControllerDelegate?
+    private var listRequest: RequestHandle?
+    private var itemRequest: RequestHandle?
+    private weak var tabDelegate: TabBarViewControllerDelegate?
 
     private var items: [OwnerVideo] = []
     private var sort: OwnerSort = .popular
@@ -145,6 +147,11 @@ final class ChannelViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = ColorLayout.default_background
         buildLayout()
+        let refresh = UIRefreshControl()
+        refresh.tintColor = .white
+        refresh.addTarget(self, action: #selector(retryCatalog), for: .valueChanged)
+        collectionView.refreshControl = refresh
+        collectionView.alwaysBounceVertical = true
         load(reset: true)
     }
 
@@ -250,6 +257,13 @@ final class ChannelViewController: UIViewController {
         collectionView.collectionViewLayout.invalidateLayout()
     }
 
+    deinit { listRequest?.cancel(); itemRequest?.cancel() }
+
+    @objc private func retryCatalog() {
+        guard !loading else { collectionView.refreshControl?.endRefreshing(); return }
+        load(reset: true)
+    }
+
     // MARK: Loading
 
     @objc private func onSortChange() {
@@ -259,6 +273,9 @@ final class ChannelViewController: UIViewController {
 
     private func load(reset: Bool, skips: Int = 0) {
         if reset {
+            listRequest?.cancel()
+            itemRequest?.cancel()
+            opening = false
             generation += 1
             items = []
             page = 1
@@ -272,10 +289,21 @@ final class ChannelViewController: UIViewController {
         guard !loading, !ended else { return }
         loading = true
         let gen = generation
-        VideoScraper.loadOwnerVideos(owner: owner, sort: sort, page: page) { [weak self] videos in
+        listRequest = VideoScraper.loadOwnerVideos(owner: owner, sort: sort, page: page) { [weak self] result in
             guard let self = self, gen == self.generation else { return }
             self.loading = false
             self.spinner.stopAnimating()
+            self.collectionView.refreshControl?.endRefreshing()
+            self.listRequest = nil
+            let videos: [OwnerVideo]
+            switch result {
+            case .success(let value): videos = value
+            case .failure(let error):
+                self.emptyLabel.text = error.localizedDescription
+                self.emptyLabel.isHidden = !self.items.isEmpty
+                return
+            }
+            self.emptyLabel.text = "No data found".localized
             let known = Set(self.items.map { $0.key })
             let filter = ContentFilter.current
             let candidates = videos.filter { !known.contains($0.key) }
@@ -328,10 +356,13 @@ extension ChannelViewController: UICollectionViewDataSource, UICollectionViewDel
         guard !opening else { return }
         let item = items[indexPath.item]
         opening = true
-        APIService.shared.getVideoById(id: item.key) { [weak self] result in
+        let gen = generation
+        itemRequest = APIService.shared.getVideoById(id: item.key) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self = self, self.generation == gen else { return }
                 self.opening = false
+                self.itemRequest = nil
+                guard self.view.window != nil else { return }
                 var video: Video? = item.asVideo
                 if case .success(let full) = result { video = full }
                 guard let video = video else { return }

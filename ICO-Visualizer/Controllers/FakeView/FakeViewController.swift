@@ -52,7 +52,8 @@ class FakeViewController: UIViewController {
         collectionView.delegate = self
         collectionView.dataSource = self
         
-        APIService.shared.fetchPokemons { response in
+        APIService.shared.fetchPokemons { [weak self] response in
+            guard let self = self else { return }
             switch response {
             case .success(let list):
                 self.pokemonList = list.results
