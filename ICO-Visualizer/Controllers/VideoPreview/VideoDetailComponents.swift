@@ -52,17 +52,23 @@ final class ChipControl: UIControl {
         layer.cornerRadius = 15
         backgroundColor = highlighted ? ColorLayout.default_orange.withAlphaComponent(0.18) : UIColor.white.withAlphaComponent(0.08)
         label.text = text
-        label.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
         label.textColor = highlighted ? ColorLayout.default_orange : UIColor.white.withAlphaComponent(0.85)
         label.isUserInteractionEnabled = false
+        isAccessibilityElement = true
+        accessibilityLabel = text
+        accessibilityTraits = highlighted ? [.button] : [.staticText]
         addSubview(label)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let fitted = label.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
-        return CGSize(width: ceil(fitted.width) + 28, height: ceil(fitted.height) + 14)
+        let available = max(1, size.width - 28)
+        let fitted = label.sizeThatFits(CGSize(width: available, height: CGFloat.greatestFiniteMagnitude))
+        return CGSize(width: min(size.width, ceil(fitted.width) + 28), height: max(44, ceil(fitted.height) + 14))
     }
 
     override func layoutSubviews() {
@@ -82,7 +88,9 @@ func makeChip(_ text: String, highlighted: Bool = false) -> ChipControl {
 func makeSectionLabel(_ text: String) -> UILabel {
     let label = UILabel()
     label.text = text
-    label.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    label.font = .preferredFont(forTextStyle: .headline)
+    label.adjustsFontForContentSizeCategory = true
+    label.accessibilityTraits.insert(.header)
     label.textColor = UIColor.white.withAlphaComponent(0.5)
     return label
 }
@@ -93,14 +101,17 @@ final class StatTile: UIView {
         applyCardStyle(cornerRadius: 18)
         let valueLabel = UILabel()
         valueLabel.text = value
-        valueLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 17, weight: .bold)
+        valueLabel.font = .preferredFont(forTextStyle: .headline)
+        valueLabel.adjustsFontForContentSizeCategory = true
         valueLabel.textColor = .white
         valueLabel.textAlignment = .center
         valueLabel.adjustsFontSizeToFitWidth = true
         valueLabel.minimumScaleFactor = 0.7
         let captionLabel = UILabel()
         captionLabel.text = caption
-        captionLabel.font = UIFont.systemFont(ofSize: 11, weight: .medium)
+        captionLabel.font = .preferredFont(forTextStyle: .caption1)
+        captionLabel.adjustsFontForContentSizeCategory = true
+        captionLabel.numberOfLines = 0
         captionLabel.textColor = UIColor.white.withAlphaComponent(0.5)
         captionLabel.textAlignment = .center
         let stack = UIStackView(arrangedSubviews: [valueLabel, captionLabel])
@@ -135,15 +146,18 @@ final class RelatedCard: UIControl {
         imageView.clipsToBounds = true
         imageView.layer.cornerCurve = .continuous
         imageView.layer.cornerRadius = 14
-        imageView.backgroundColor = UIColor.white.withAlphaComponent(0.05)
+        imageView.backgroundColor = DesignTokens.placeholder
         imageView.isUserInteractionEnabled = false
-        if let thumb = video.thumb, let url = URL(string: thumb) { imageView.sd_setImage(with: url, completed: nil) }
+        if let thumb = video.thumb ?? video.defaultThumb, let url = URL(string: thumb) {
+            imageView.sd_setImage(with: url, placeholderImage: nil, options: [.scaleDownLargeImages], completed: nil)
+        }
 
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         titleLabel.text = video.title
-        titleLabel.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.font = .preferredFont(forTextStyle: .subheadline)
+        titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.textColor = .white
-        titleLabel.numberOfLines = 2
+        titleLabel.numberOfLines = UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory ? 0 : 2
         titleLabel.isUserInteractionEnabled = false
 
         durationLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -155,8 +169,23 @@ final class RelatedCard: UIControl {
         addSubview(imageView)
         addSubview(titleLabel)
         addSubview(durationLabel)
-        let badge = Glass.attachBadge(behind: durationLabel, in: self, insets: UIEdgeInsets(top: 3, left: 7, bottom: 3, right: 7))
+        let badge = UIView()
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.backgroundColor = UIColor.black.withAlphaComponent(0.82)
+        badge.layer.cornerRadius = 6
         badge.isUserInteractionEnabled = false
+        insertSubview(badge, belowSubview: durationLabel)
+        NSLayoutConstraint.activate([
+            badge.leadingAnchor.constraint(equalTo: durationLabel.leadingAnchor, constant: -5),
+            badge.trailingAnchor.constraint(equalTo: durationLabel.trailingAnchor, constant: 5),
+            badge.topAnchor.constraint(equalTo: durationLabel.topAnchor, constant: -3),
+            badge.bottomAnchor.constraint(equalTo: durationLabel.bottomAnchor, constant: 3)
+        ])
+        badge.isHidden = video.duration?.isEmpty != false
+        isAccessibilityElement = true
+        accessibilityLabel = video.title
+        accessibilityValue = video.duration
+        accessibilityTraits = [.button]
 
         NSLayoutConstraint.activate([
             imageView.topAnchor.constraint(equalTo: topAnchor, constant: 6),
@@ -171,80 +200,24 @@ final class RelatedCard: UIControl {
             titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10)
         ])
         // Keep the titles a uniform height
-        titleLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: ceil(UIFont.systemFont(ofSize: 13, weight: .semibold).lineHeight * 2)).isActive = true
+        titleLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: ceil(UIFont.preferredFont(forTextStyle: .subheadline).lineHeight * 2)).isActive = true
         addTarget(self, action: #selector(tapped), for: .touchUpInside)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    deinit { imageView.sd_cancelCurrentImageLoad() }
+
     @objc private func tapped() { onTap?() }
 
     override var isHighlighted: Bool {
         didSet {
+            guard !UIAccessibility.isReduceMotionEnabled else { alpha = isHighlighted ? 0.75 : 1; return }
             UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.75, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
                 self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
             }
         }
     }
-}
-
-final class CommentView: UIView {
-    init(comment: VideoComment) {
-        super.init(frame: .zero)
-        applyCardStyle(cornerRadius: 20)
-
-        let avatar = UIImageView()
-        avatar.translatesAutoresizingMaskIntoConstraints = false
-        avatar.layer.cornerRadius = 18
-        avatar.clipsToBounds = true
-        avatar.contentMode = .scaleAspectFill
-        avatar.backgroundColor = UIColor.white.withAlphaComponent(0.08)
-        avatar.image = UIImage(systemName: "person.fill")
-        avatar.tintColor = UIColor.white.withAlphaComponent(0.3)
-        if let url = comment.avatarURL {
-            avatar.sd_setImage(with: url, placeholderImage: UIImage(systemName: "person.fill"), options: [], completed: nil)
-        }
-
-        let name = UILabel()
-        name.text = comment.user
-        name.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
-        name.textColor = ColorLayout.default_orange
-
-        let date = UILabel()
-        date.text = comment.date
-        date.font = UIFont.systemFont(ofSize: 12, weight: .regular)
-        date.textColor = UIColor.white.withAlphaComponent(0.45)
-
-        let header = UIStackView(arrangedSubviews: [name, UIView(), date])
-        header.axis = .horizontal
-        header.alignment = .center
-
-        let text = UILabel()
-        text.text = comment.text
-        text.numberOfLines = 0
-        text.font = UIFont.systemFont(ofSize: 15, weight: .regular)
-        text.textColor = UIColor.white.withAlphaComponent(0.92)
-
-        let column = UIStackView(arrangedSubviews: [header, text])
-        column.axis = .vertical
-        column.spacing = 6
-        column.translatesAutoresizingMaskIntoConstraints = false
-
-        addSubview(avatar)
-        addSubview(column)
-        NSLayoutConstraint.activate([
-            avatar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            avatar.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            avatar.widthAnchor.constraint(equalToConstant: 36),
-            avatar.heightAnchor.constraint(equalToConstant: 36),
-            column.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 10),
-            column.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            column.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            column.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12)
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
 // MARK: - Screen
@@ -273,12 +246,16 @@ final class OwnerChip: UIControl {
 
         let name = UILabel()
         name.text = owner.name
-        name.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+        name.font = .preferredFont(forTextStyle: .headline)
+        name.adjustsFontForContentSizeCategory = true
+        name.numberOfLines = 0
         name.textColor = .white
         let caption = UILabel()
         let info = [owner.subscribers, owner.videosCount].compactMap { $0 }.joined(separator: " · ")
         caption.text = info.isEmpty ? "Channel".localized : info
-        caption.font = UIFont.systemFont(ofSize: 12, weight: .medium)
+        caption.font = .preferredFont(forTextStyle: .caption1)
+        caption.adjustsFontForContentSizeCategory = true
+        caption.numberOfLines = 0
         caption.textColor = UIColor.white.withAlphaComponent(0.6)
         let texts = UIStackView(arrangedSubviews: [name, caption])
         texts.axis = .vertical
@@ -302,12 +279,18 @@ final class OwnerChip: UIControl {
             initial.centerXAnchor.constraint(equalTo: avatar.centerXAnchor),
             initial.centerYAnchor.constraint(equalTo: avatar.centerYAnchor),
             texts.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 12),
-            texts.trailingAnchor.constraint(lessThanOrEqualTo: chevron.leadingAnchor, constant: -8),
+            texts.trailingAnchor.constraint(equalTo: chevron.leadingAnchor, constant: -8),
             texts.centerYAnchor.constraint(equalTo: centerYAnchor),
             chevron.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
             chevron.centerYAnchor.constraint(equalTo: centerYAnchor),
-            heightAnchor.constraint(equalToConstant: 64)
+            heightAnchor.constraint(greaterThanOrEqualToConstant: 64),
+            texts.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 10),
+            texts.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -10)
         ])
+        isAccessibilityElement = true
+        accessibilityLabel = owner.name
+        accessibilityValue = info.isEmpty ? nil : info
+        accessibilityTraits = [.button]
         addTarget(self, action: #selector(tapped), for: .touchUpInside)
     }
 
@@ -317,6 +300,7 @@ final class OwnerChip: UIControl {
 
     override var isHighlighted: Bool {
         didSet {
+            guard !UIAccessibility.isReduceMotionEnabled else { alpha = isHighlighted ? 0.75 : 1; return }
             UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.75, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
                 self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.98, y: 0.98) : .identity
             }

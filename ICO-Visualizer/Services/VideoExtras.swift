@@ -2,11 +2,16 @@ import Foundation
 
 // MARK: - Extra data (comments)
 
-struct VideoComment {
+struct VideoComment: Hashable {
     let user: String
     let avatarURL: URL?
     let date: String
     let text: String
+}
+
+struct VideoCommentPage {
+    let numericID: String
+    let comments: [VideoComment]
 }
 
 enum VideoExtras {
@@ -46,27 +51,44 @@ enum VideoExtras {
     }
 
     @discardableResult
-    static func loadComments(viewKey: String, popular: Bool, limit: Int = 40, completion: @escaping (Result<[VideoComment], Error>) -> Void) -> RequestHandle {
+    static func loadCommentsPage(viewKey: String, numericID: String?, page: Int, popular: Bool,
+                                 limit: Int = 100, completion: @escaping (Result<VideoCommentPage, Error>) -> Void) -> RequestHandle {
         let handle = RequestHandle()
-        func fail(_ message: String) {
+        func finish(_ result: Result<VideoCommentPage, Error>) {
             DispatchQueue.main.async {
                 guard !handle.isCancelled else { return }
-                completion(.failure(NSError(domain: "ICO", code: 0, userInfo: [NSLocalizedDescriptionKey: message])))
+                completion(result)
             }
         }
-        // The numeric video id is needed for the comments endpoint; the small embed page contains it.
-        handle.include(fetch("https://www.pornhub.com/embed/\(viewKey)") { html in
-            guard let html = html, let id = match(#""video_id"\s*:\s*(\d+)"#, in: html) else {
-                fail("Could not load comments")
-                return
+        func requestPage(id: String) {
+            guard !handle.isCancelled, page >= 1, !id.isEmpty, id.allSatisfy({ $0.isNumber }),
+                  let url = NetworkClient.makeRequest("https://www.pornhub.com/comment/show",
+                    query: ["id": id, "popular": popular ? "1" : "0", "what": "video", "page": String(page)])?.url else {
+                finish(.failure(NetworkFailure.invalidURL)); return
             }
-            let url = "https://www.pornhub.com/comment/show?id=\(id)&popular=\(popular ? 1 : 0)&what=video&page=1"
-            handle.include(fetch(url, ajax: true) { body in
-                guard let body = body else { fail("Could not load comments"); return }
-                let comments = parse(body, limit: limit)
-                DispatchQueue.main.async { if !handle.isCancelled { completion(.success(comments)) } }
+            handle.include(fetchResult(url.absoluteString, ajax: true) { response in
+                finish(response.map { VideoCommentPage(numericID: id, comments: parse($0, limit: limit)) })
             })
-        })
+        }
+        if let id = numericID {
+            requestPage(id: id)
+        } else {
+            guard let encoded = viewKey.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))),
+                  let url = URL(string: "https://www.pornhub.com/embed/" + encoded) else {
+                finish(.failure(NetworkFailure.invalidURL)); return handle
+            }
+            handle.include(fetchResult(url.absoluteString) { response in
+                switch response {
+                case .success(let html):
+                    guard let id = match(#""video_id"\s*:\s*(\d+)"#, in: html) else {
+                        finish(.failure(NSError(domain: "ICO", code: 0, userInfo: [NSLocalizedDescriptionKey: NSLocalizedString("Could not load comments", comment: "")])))
+                        return
+                    }
+                    requestPage(id: id)
+                case .failure(let error): finish(.failure(error))
+                }
+            })
+        }
         return handle
     }
 

@@ -80,7 +80,7 @@ enum VideoScraper {
             if let html = html {
                 let parsed = streams(in: html)
                 var all = parsed.found.sorted { $0.height > $1.height }
-                if all.isEmpty, let master = parsed.auto { all = [StreamOption(height: 0, url: master, isHLS: true)] }
+                if let master = parsed.auto { all.append(StreamOption(height: 0, url: master, isHLS: true)) }
                 if !all.isEmpty { DispatchQueue.main.async { done(all) }; return }
             }
             handle.include(loadMediaFromEmbed(viewKey: viewKey, completion: done))
@@ -158,7 +158,7 @@ enum VideoScraper {
                 var all = parsed.found
                 for option in extra where !all.contains(where: { $0.height == option.height }) { all.append(option) }
                 all.sort { $0.height > $1.height }
-                if all.isEmpty, let master = parsed.auto { all = [StreamOption(height: 0, url: master, isHLS: true)] }
+                if let master = parsed.auto { all.append(StreamOption(height: 0, url: master, isHLS: true)) }
                 done(all)
             }
             guard let remoteURL = parsed.remote else { finish(extra: []); return }

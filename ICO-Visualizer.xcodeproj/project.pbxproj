@@ -126,6 +126,9 @@
 		AC0000000000000000000C03 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A05 /* Glass.swift */; };
 		AC0000000000000000000C04 /* VideoDetailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A06 /* VideoDetailViewController.swift */; };
 		AC0000000000000000000C62 /* VideoExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A62 /* VideoExtras.swift */; };
+		AC0000000000000000000C65 /* CommentsSheetController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A65 /* CommentsSheetController.swift */; };
+		AC0000000000000000000C64 /* PlayerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A64 /* PlayerEngine.swift */; };
+		AC0000000000000000000C63 /* PlaybackPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A63 /* PlaybackPolicy.swift */; };
 		AC0000000000000000000C61 /* VideoDetailComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A61 /* VideoDetailComponents.swift */; };
 		AC0000000000000000000C05 /* ReelOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A07 /* ReelOverlayView.swift */; };
 		AC0000000000000000000C06 /* VideoScraper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A08 /* VideoScraper.swift */; };
@@ -259,6 +262,9 @@
 		AC0000000000000000000A05 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Glass.swift; path = "ICO-Visualizer/Extensions/Glass.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A06 /* VideoDetailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoDetailViewController.swift; path = "ICO-Visualizer/Controllers/VideoPreview/VideoDetailViewController.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A62 /* VideoExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoExtras.swift; path = "ICO-Visualizer/Services/VideoExtras.swift"; sourceTree = SOURCE_ROOT; };
+		AC0000000000000000000A65 /* CommentsSheetController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CommentsSheetController.swift; path = "ICO-Visualizer/Controllers/VideoPreview/CommentsSheetController.swift"; sourceTree = SOURCE_ROOT; };
+		AC0000000000000000000A64 /* PlayerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlayerEngine.swift; path = "ICO-Visualizer/Controllers/VideoPreview/PlayerEngine.swift"; sourceTree = SOURCE_ROOT; };
+		AC0000000000000000000A63 /* PlaybackPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlaybackPolicy.swift; path = "ICO-Visualizer/Services/PlaybackPolicy.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A61 /* VideoDetailComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoDetailComponents.swift; path = "ICO-Visualizer/Controllers/VideoPreview/VideoDetailComponents.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A07 /* ReelOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReelOverlayView.swift; path = "ICO-Visualizer/Controllers/Cells/ReelCell/ReelOverlayView.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A08 /* VideoScraper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoScraper.swift; path = "ICO-Visualizer/Extensions/VideoScraper.swift"; sourceTree = SOURCE_ROOT; };
@@ -454,6 +460,9 @@
 				AC0000000000000000000A07 /* ReelOverlayView.swift */,
 				AC0000000000000000000A06 /* VideoDetailViewController.swift */,
 				AC0000000000000000000A62 /* VideoExtras.swift */,
+				AC0000000000000000000A65 /* CommentsSheetController.swift */,
+				AC0000000000000000000A64 /* PlayerEngine.swift */,
+				AC0000000000000000000A63 /* PlaybackPolicy.swift */,
 				AC0000000000000000000A61 /* VideoDetailComponents.swift */,
 				AC0000000000000000000A05 /* Glass.swift */,
 				AD5BC85227329EBD004898BB /* BaseViewController.swift */,
@@ -855,6 +864,9 @@
 				AC0000000000000000000C05 /* ReelOverlayView.swift in Sources */,
 				AC0000000000000000000C04 /* VideoDetailViewController.swift in Sources */,
 				AC0000000000000000000C62 /* VideoExtras.swift in Sources */,
+				AC0000000000000000000C65 /* CommentsSheetController.swift in Sources */,
+				AC0000000000000000000C64 /* PlayerEngine.swift in Sources */,
+				AC0000000000000000000C63 /* PlaybackPolicy.swift in Sources */,
 				AC0000000000000000000C61 /* VideoDetailComponents.swift in Sources */,
 				AC0000000000000000000C03 /* Glass.swift in Sources */,
 				AD5BC8692732D368004898BB /* CategoriesModel.swift in Sources */,

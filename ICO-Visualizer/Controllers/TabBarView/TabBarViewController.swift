@@ -108,8 +108,12 @@ final class TabBarViewController: UITabBarController {
     }
 
     func playReelsIfNeeded() {
-        guard authenticated, presentedViewController == nil else { return }
-        (selectedViewController as? UINavigationController).flatMap { $0.topViewController as? ReelsViewController }?.playVideoIfNeeded()
+        guard authenticated, presentedViewController == nil,
+              let navigation = selectedViewController as? UINavigationController,
+              navigation.presentedViewController == nil,
+              let reels = navigation.topViewController as? ReelsViewController,
+              reels.presentedViewController == nil, reels.viewIfLoaded?.window != nil else { return }
+        reels.playVideoIfNeeded()
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }

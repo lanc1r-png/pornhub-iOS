@@ -89,3 +89,23 @@
 "Add bookmark" = "Добавить в закладки";
 "Remove bookmark" = "Убрать из закладок";
 "General" = "Основные";
+
+"Close" = "Закрыть";
+"Play" = "Воспроизвести";
+"Pause" = "Пауза";
+"Saved" = "Сохранено";
+"Back 10 seconds" = "Назад на 10 секунд";
+"Forward 10 seconds" = "Вперёд на 10 секунд";
+"Native player unavailable" = "Нативный плеер недоступен";
+"Playback timed out" = "Превышено время ожидания воспроизведения";
+"Retry native player" = "Повторить в нативном плеере";
+"Web player" = "Веб-плеер";
+"Web player unavailable" = "Веб-плеер недоступен";
+"Playback paused" = "Воспроизведение приостановлено";
+"Changing quality…" = "Смена качества…";
+"Buffering…" = "Буферизация…";
+"Load more" = "Загрузить ещё";
+"Show categories and tags" = "Показать категории и теги";
+"Hide categories and tags" = "Скрыть категории и теги";
+"Author unavailable · Retry" = "Автор недоступен · Повторить";
+"Could not verify video metadata" = "Не удалось проверить данные видео";

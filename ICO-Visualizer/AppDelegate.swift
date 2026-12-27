@@ -9,11 +9,12 @@
 import UIKit
 import SDWebImage
 import AVFoundation
+import AVKit
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
-    private var audioLevel : Float = 0.0
+    private var volumeObservation: NSKeyValueObservation?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         SDImageCache.shared.config.maxMemoryCost = ProcessInfo.processInfo.physicalMemory < 4 * 1024 * 1024 * 1024 ? 96 * 1024 * 1024 : 150 * 1024 * 1024
@@ -25,25 +26,30 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback)
             try AVAudioSession.sharedInstance().setActive(true, options: [])
-            AVAudioSession.sharedInstance().addObserver(self, forKeyPath: "outputVolume", options: NSKeyValueObservingOptions.new, context: nil)
-            audioLevel = AVAudioSession.sharedInstance().outputVolume
+            volumeObservation = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.old, .new]) { _, change in
+                guard let previous = change.oldValue, let volume = change.newValue, previous != volume else { return }
+                DispatchQueue.main.async {
+                    let name: Notification.Name = volume > previous ? .didPressVolumeUp : .didPressVolumeDown
+                    NotificationCenter.default.post(name: name, object: nil, userInfo: ["volume": volume])
+                }
+            }
         } catch {
             print(error)
         }
         return true
     }
     
-    override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
-        if keyPath == "outputVolume"{
-            let audioSession = AVAudioSession.sharedInstance()
-            if audioSession.outputVolume > audioLevel {
-                NotificationCenter.default.post(Notification(name: .didPressVolumeUp, object: nil, userInfo: ["volume" : audioSession.outputVolume]))
-            }
-            if audioSession.outputVolume < audioLevel {
-                NotificationCenter.default.post(Notification(name: .didPressVolumeDown, object: nil, userInfo: ["volume" : audioSession.outputVolume]))
-            }
-            audioLevel = audioSession.outputVolume
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        if UIDevice.current.userInterfaceIdiom == .pad { return .all }
+        func hasVideo(_ controller: UIViewController?) -> Bool {
+            guard let controller = controller else { return false }
+            if controller is VideoDetailViewController || controller is AVPlayerViewController { return true }
+            if let presented = controller.presentedViewController, hasVideo(presented) { return true }
+            if let tabs = controller as? UITabBarController { return hasVideo(tabs.selectedViewController) }
+            if let navigation = controller as? UINavigationController { return hasVideo(navigation.topViewController) }
+            return false
         }
+        return hasVideo(window?.rootViewController) ? .allButUpsideDown : .portrait
     }
 
     // MARK: UISceneSession Lifecycle

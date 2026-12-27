@@ -1,0 +1,326 @@
+import UIKit
+import AVFoundation
+
+/// AVFoundation lifecycle and playback state. All public methods and callbacks run on the main queue.
+final class PlayerEngine {
+    enum State: Equatable {
+        case idle, loading, switching, buffering, playing, paused, ended
+        case failed(message: String, canUseWeb: Bool)
+    }
+
+    let player = AVPlayer()
+    private(set) var options: [StreamOption] = []
+    private(set) var currentOption: StreamOption?
+    private(set) var state: State = .idle
+    var onState: ((State) -> Void)?
+    var onOptions: (() -> Void)?
+
+    private var identifier: String?
+    private var request: RequestHandle?
+    private var generation = 0
+    private var statusObservation: NSKeyValueObservation?
+    private var controlObservation: NSKeyValueObservation?
+    private var timeObserver: Any?
+    private var itemObserver: NSObjectProtocol?
+    private var sessionObservers: [NSObjectProtocol] = []
+    private var timeout: DispatchWorkItem?
+    private var pendingPosition: Double = 0
+    private var wantsPlay = true
+    private var seeking = false
+    private var lastSaved: Double?
+    private var started = false
+    private var completed = false
+    private var canRecordPosition = false
+
+    init() {
+        player.automaticallyWaitsToMinimizeStalling = true
+        player.allowsExternalPlayback = true
+        controlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.updateControlState() }
+        }
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 15, preferredTimescale: 600), queue: .main) { [weak self] _ in
+            self?.savePosition()
+        }
+        let center = NotificationCenter.default
+        sessionObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
+            self?.pause()
+        })
+        sessionObservers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+            self?.pause()
+        })
+    }
+
+    func load(identifier: String, resume: Double? = nil, autoplay: Bool = true) {
+        stop()
+        self.identifier = identifier
+        pendingPosition = resume ?? PlaybackResumeStore.shared.position(for: identifier) ?? 0
+        wantsPlay = autoplay
+        generation += 1
+        let token = generation
+        emit(.loading)
+        armTimeout(token: token)
+        request = VideoScraper.loadMedia(viewKey: identifier) { [weak self] options in
+            guard let self = self, self.generation == token else { return }
+            self.request = nil
+            self.options = options
+            let saved = UserDefaults.standard.object(forKey: "preferredQuality") as? Int
+            guard let height = PlaybackPolicy.preferredHeight(available: options.map { $0.height }, preference: saved,
+                                                              lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled),
+                  let option = options.first(where: { $0.height == height }) else {
+                self.fail("Native player unavailable".localized, canUseWeb: true)
+                return
+            }
+            self.replace(with: option, position: self.pendingPosition, autoplay: self.wantsPlay, switching: false)
+        }
+    }
+
+    func select(_ option: StreamOption) {
+        guard options.contains(option), currentOption != option else { return }
+        let position = (seeking || player.currentItem?.status != .readyToPlay) ? pendingPosition : max(0, player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0)
+        let autoplay: Bool
+        if case .failed = state { autoplay = true }
+        else { autoplay = (seeking || !started) ? wantsPlay : player.timeControlStatus != .paused }
+        savePosition()
+        UserDefaults.standard.set(option.height, forKey: "preferredQuality")
+        replace(with: option, position: position, autoplay: autoplay, switching: true)
+    }
+
+    private func replace(with option: StreamOption, position: Double, autoplay: Bool, switching: Bool) {
+        invalidateItem()
+        generation += 1
+        let token = generation
+        player.pause()
+        wantsPlay = autoplay
+        started = false
+        completed = false
+        canRecordPosition = false
+        pendingPosition = position.isFinite ? max(0, position) : 0
+        currentOption = option
+        emit(switching ? .switching : .loading)
+        onOptions?()
+
+        let headers = ["User-Agent": VideoExtras.userAgent, "Referer": "https://www.pornhub.com/"]
+        let asset = AVURLAsset(url: option.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let item = AVPlayerItem(asset: asset)
+        // Keep adaptive HLS adaptive. A fixed quality retains the exact selected stream.
+        player.replaceCurrentItem(with: item)
+        itemObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            guard let self = self, self.generation == token else { return }
+            self.completed = true
+            self.canRecordPosition = false
+            self.wantsPlay = false
+            self.cancelTimeout()
+            if let identifier = self.identifier { PlaybackResumeStore.shared.record(identifier: identifier, position: nil) }
+            self.emit(.ended)
+        }
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self, weak item] _, _ in
+            DispatchQueue.main.async {
+                guard let self = self, let item = item, self.generation == token,
+                      self.player.currentItem === item else { return }
+                if item.status == .failed {
+                    self.fail("Native player unavailable".localized, canUseWeb: true)
+                } else if item.status == .readyToPlay, !self.started {
+                    self.prepareReadyItem(item, token: token)
+                }
+            }
+        }
+        armTimeout(token: token)
+    }
+
+    private func prepareReadyItem(_ item: AVPlayerItem, token: Int) {
+        started = true
+        let duration = item.duration.seconds
+        let target: Double
+        if duration.isFinite && duration > 0 {
+            target = pendingPosition >= duration ? 0 : min(pendingPosition, max(0, duration - 1))
+        } else {
+            target = pendingPosition
+        }
+        if target >= 0.5 {
+            seeking = true
+            player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+                        toleranceBefore: CMTime(seconds: 0.25, preferredTimescale: 600),
+                        toleranceAfter: CMTime(seconds: 0.25, preferredTimescale: 600)) { [weak self] finished in
+                DispatchQueue.main.async {
+                    guard let self = self, self.generation == token, self.player.currentItem === item else { return }
+                    self.seeking = false
+                    self.canRecordPosition = finished
+                    self.cancelTimeout()
+                    if self.wantsPlay { self.play() } else { self.emit(.paused) }
+                }
+            }
+        } else {
+            canRecordPosition = true
+            cancelTimeout()
+            if wantsPlay { play() } else { emit(.paused) }
+        }
+    }
+
+    func play() {
+        wantsPlay = true
+        guard started, !seeking, player.currentItem?.status == .readyToPlay else { return }
+        if completed {
+            completed = false
+            canRecordPosition = true
+            player.seek(to: .zero)
+        }
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            // Let AVFoundation report an actual playback failure if audio cannot be activated.
+        }
+        player.play()
+        updateControlState()
+    }
+
+    func pause() {
+        wantsPlay = false
+        player.pause()
+        savePosition()
+        if started && !seeking {
+            cancelTimeout()
+            if case .failed = state { return }
+            if !completed { emit(.paused) }
+        }
+    }
+
+    func togglePlayback() {
+        if completed || player.timeControlStatus == .paused { play() } else { pause() }
+    }
+
+    func seek(by seconds: Double) {
+        guard started, !seeking, player.currentItem?.status == .readyToPlay, seconds.isFinite else { return }
+        let elapsed = player.currentTime().seconds
+        guard elapsed.isFinite else { return }
+        let duration = player.currentItem?.duration.seconds ?? .nan
+        var position = max(0, elapsed + seconds)
+        if duration.isFinite, duration > 0 { position = min(position, duration) }
+        player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+    }
+
+    var resumePosition: Double {
+        if seeking || !started { return pendingPosition }
+        let time = player.currentTime().seconds
+        return time.isFinite ? max(0, time) : pendingPosition
+    }
+
+    func savePosition() {
+        guard canRecordPosition, started, !seeking, !completed, let identifier = identifier else { return }
+        let time = player.currentTime().seconds
+        guard time.isFinite, lastSaved.map({ abs($0 - time) >= 1 }) ?? true else { return }
+        let duration = player.currentItem?.duration.seconds
+        lastSaved = time
+        PlaybackResumeStore.shared.record(identifier: identifier, position: PlaybackPolicy.resumablePosition(time, duration: duration))
+    }
+
+    private func updateControlState() {
+        guard started, !seeking, player.currentItem?.status == .readyToPlay else { return }
+        if case .failed = state { return }
+        if completed {
+            let time = player.currentTime().seconds
+            let duration = player.currentItem?.duration.seconds ?? .nan
+            guard player.timeControlStatus != .paused, time.isFinite, duration.isFinite, time < duration - 1 else { return }
+            completed = false
+            canRecordPosition = true
+        }
+        switch player.timeControlStatus {
+        case .playing:
+            canRecordPosition = true
+            wantsPlay = true
+            cancelTimeout()
+            emit(.playing)
+        case .paused:
+            wantsPlay = false
+            cancelTimeout()
+            savePosition()
+            emit(.paused)
+        case .waitingToPlayAtSpecifiedRate:
+            wantsPlay = true
+            if state != .buffering {
+                emit(.buffering)
+                armTimeout(token: generation)
+            }
+        @unknown default: break
+        }
+    }
+
+    private func armTimeout(token: Int) {
+        cancelTimeout()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, self.generation == token else { return }
+            self.fail("Playback timed out".localized, canUseWeb: false)
+        }
+        timeout = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
+    }
+
+    private func cancelTimeout() { timeout?.cancel(); timeout = nil }
+
+    private func fail(_ message: String, canUseWeb: Bool) {
+        savePosition()
+        let position = resumePosition
+        generation += 1
+        request?.cancel()
+        request = nil
+        invalidateItem()
+        pendingPosition = position
+        started = false
+        canRecordPosition = false
+        wantsPlay = false
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        emit(.failed(message: message, canUseWeb: canUseWeb))
+    }
+
+    private func emit(_ state: State) {
+        guard self.state != state else { return }
+        self.state = state
+        onState?(state)
+    }
+
+    private func invalidateItem() {
+        statusObservation?.invalidate()
+        statusObservation = nil
+        if let observer = itemObserver { NotificationCenter.default.removeObserver(observer) }
+        itemObserver = nil
+        cancelTimeout()
+        player.currentItem?.cancelPendingSeeks()
+        seeking = false
+    }
+
+    func stop() {
+        savePosition()
+        generation += 1
+        request?.cancel()
+        request = nil
+        invalidateItem()
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        identifier = nil
+        options = []
+        currentOption = nil
+        lastSaved = nil
+        pendingPosition = 0
+        started = false
+        completed = false
+        canRecordPosition = false
+        emit(.idle)
+    }
+
+    deinit {
+        request?.cancel()
+        statusObservation?.invalidate()
+        controlObservation?.invalidate()
+        timeout?.cancel()
+        if let observer = timeObserver { player.removeTimeObserver(observer) }
+        if let observer = itemObserver { NotificationCenter.default.removeObserver(observer) }
+        sessionObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+    }
+}

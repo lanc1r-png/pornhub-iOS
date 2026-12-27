@@ -24,3 +24,23 @@
 "Add bookmark" = "Add bookmark";
 "Remove bookmark" = "Remove bookmark";
 "General" = "General";
+
+"Close" = "Close";
+"Play" = "Play";
+"Pause" = "Pause";
+"Saved" = "Saved";
+"Back 10 seconds" = "Back 10 seconds";
+"Forward 10 seconds" = "Forward 10 seconds";
+"Native player unavailable" = "Native player unavailable";
+"Playback timed out" = "Playback timed out";
+"Retry native player" = "Retry native player";
+"Web player" = "Web player";
+"Web player unavailable" = "Web player unavailable";
+"Playback paused" = "Playback paused";
+"Changing quality…" = "Changing quality…";
+"Buffering…" = "Buffering…";
+"Load more" = "Load more";
+"Show categories and tags" = "Show categories and tags";
+"Hide categories and tags" = "Hide categories and tags";
+"Author unavailable · Retry" = "Author unavailable · Retry";
+"Could not verify video metadata" = "Could not verify video metadata";
