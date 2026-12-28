@@ -193,3 +193,58 @@ precondition(fixtureComments.count == 1)
 precondition(fixtureComments.first?.text == "Hello & welcome")
 precondition(Set(fixtureComments + VideoExtras.parse(commentFixture, limit: 10)).count == 1)
 print("Playback policy, local resume cache and comment parser passed")
+
+// Reels quality is selected from real provider URLs; only explicit labels are used.
+func reelFixture(_ id: String, tags: [String] = ["fixture"], description: String? = nil,
+                 standard: String? = "https://example.test/standard.mp4",
+                 hd: String? = "https://example.test/hd.mp4",
+                 original: String? = "https://example.test/standard.mp4") -> ReelElement {
+    ReelElement(source: "fixture", providerID: id, videoUrl: original,
+                standardURL: standard, highQualityURL: hd, posterURL: nil,
+                username: nil, avatarUrl: nil, likes: nil, views: nil, tags: tags,
+                description: description, verified: nil, externalUrl: nil,
+                duration: 12, width: 720, height: 1280)
+}
+let reel = reelFixture("first")
+let hd = reel.playbackRequest(preferHD: true)!
+precondition(hd.primary.quality == .hd && hd.fallback?.quality == .sd)
+let sd = reel.playbackRequest(preferHD: false)!
+precondition(sd.primary.quality == .sd && sd.fallback?.quality == .hd)
+precondition(reelFixture("original", standard: nil, hd: nil).playbackRequest(preferHD: true)?.primary.quality == .original)
+precondition(reelFixture("invalid", standard: "file:///tmp/fixture", hd: nil, original: nil).playbackRequest(preferHD: true) == nil)
+precondition(reelFixture("same", hd: "https://example.test/standard.mp4").playbackRequest(preferHD: true)?.fallback == nil)
+precondition(ReelPlaybackPolicy.fraction(elapsed: 15, duration: 10) == 1)
+precondition(ReelPlaybackPolicy.fraction(elapsed: -2, duration: 10) == 0)
+precondition(ReelPlaybackPolicy.fraction(elapsed: .nan, duration: 10) == nil)
+precondition(!ReelPlaybackPolicy.canPreload(lowPower: true, thermallyConstrained: false, memoryRestricted: false))
+precondition(!ReelPlaybackPolicy.canPreload(lowPower: false, thermallyConstrained: true, memoryRestricted: false))
+precondition(!ReelPlaybackPolicy.canPreload(lowPower: false, thermallyConstrained: false, memoryRestricted: true))
+precondition(ReelPlaybackPolicy.canPreload(lowPower: false, thermallyConstrained: false, memoryRestricted: false))
+
+let reelDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("ico-likes-test-" + UUID().uuidString)
+defer { try? FileManager.default.removeItem(at: reelDirectory) }
+let likesStore = ReelLikesStore(directory: reelDirectory)
+let other = reelFixture("second", tags: ["Gay"])
+let filteredByDescription = reelFixture("third", description: "#trans")
+try likesStore.setLiked(true, item: reel)
+try likesStore.setLiked(true, item: other)
+try likesStore.setLiked(true, item: filteredByDescription)
+try likesStore.setLiked(true, item: reel)
+precondition(likesStore.contains(reel.identifier))
+let reopenedLikes = ReelLikesStore(directory: reelDirectory)
+let allLikes = try reopenedLikes.items(filter: off)
+let filteredLikes = try reopenedLikes.items(filter: both)
+precondition(allLikes.count == 3 && filteredLikes == [reel])
+try reopenedLikes.setLiked(false, item: reel)
+precondition(!reopenedLikes.contains(reel.identifier))
+let corruptFile = reelDirectory.appendingPathComponent("liked.json")
+let corruptBytes = Data("invalid fixture".utf8)
+try corruptBytes.write(to: corruptFile)
+do {
+    try ReelLikesStore(directory: reelDirectory).setLiked(true, item: reel)
+    fatalError("Unreadable liked reels file was overwritten")
+} catch {
+    let untouched = try Data(contentsOf: corruptFile)
+    precondition(untouched == corruptBytes)
+}
+print("Reels quality, preload policy and local likes passed")

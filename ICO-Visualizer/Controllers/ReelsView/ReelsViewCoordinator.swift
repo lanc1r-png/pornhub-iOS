@@ -5,46 +5,57 @@ final class ReelsViewCoordinator {
     private(set) var videos: [ReelElement] = []
     private var cursor = PageCursor()
     private var request: RequestHandle?
+    private var pendingID: UUID?
     deinit { request?.cancel() }
     var ended: Bool { cursor.ended }
+    var isLoading: Bool { pendingID != nil }
 
     init(_ delegate: ReelsViewControllerDelegate) { self.delegate = delegate }
 
-    func reloadAll() {
+    func cancelLoad() {
         request?.cancel()
+        request = nil
+        if let id = pendingID { _ = cursor.finish(id, success: false) }
+        pendingID = nil
+    }
+
+    func reset() {
+        cancelLoad()
         cursor.reset()
         videos.removeAll()
         delegate?.reloadCollection()
+    }
+
+    func reloadAll() {
+        reset()
         loadMore()
     }
 
     func loadMore(skips: Int = 0) {
         guard let id = cursor.begin() else { return }
+        pendingID = id
         let source = UserPreferences.shared.reelSource
         let filter = ContentFilter.current
         let complete: ([ReelElement], Int) -> Void = { [weak self] rows, received in
-            guard let self = self else { return }
-            guard source == UserPreferences.shared.reelSource, filter == ContentFilter.current else { return }
-            var known = Set(self.videos.compactMap { $0.videoUrl })
-            let fresh = rows.filter { row in
-                guard let url = row.videoUrl else { return false }
-                return known.insert(url).inserted
+            guard let self = self, self.pendingID == id else { return }
+            guard source == UserPreferences.shared.reelSource, filter == ContentFilter.current else {
+                self.cancelLoad()
+                return
             }
+            var known = Set(self.videos.map { $0.identifier })
+            let fresh = rows.filter { $0.isAllowed(by: filter) && known.insert($0.identifier).inserted }
             let more = fresh.isEmpty && received > 0 && skips < 2
             guard self.cursor.finish(id, success: true, end: fresh.isEmpty && !more) else { return }
+            self.pendingID = nil
             self.request = nil
             if more { self.loadMore(skips: skips + 1); return }
             let start = self.videos.count
             self.videos.append(contentsOf: fresh)
-            if self.videos.isEmpty {
-                self.delegate?.showReelsError("No data found".localized)
-            } else {
-                self.delegate?.reloadView(newIndexs: (start..<self.videos.count).map { IndexPath(item: $0, section: 0) })
-            }
+            self.delegate?.reloadView(newIndexs: (start..<self.videos.count).map { IndexPath(item: $0, section: 0) })
         }
         let fail: (Error) -> Void = { [weak self] error in
-            guard let self = self else { return }
-            guard self.cursor.finish(id, success: false) else { return }
+            guard let self = self, self.pendingID == id, self.cursor.finish(id, success: false) else { return }
+            self.pendingID = nil
             self.request = nil
             self.delegate?.showReelsError(error.localizedDescription)
         }
@@ -61,13 +72,15 @@ final class ReelsViewCoordinator {
                     }
                     let gifs = response.gifs ?? []
                     let rows = gifs.compactMap { gif -> ReelElement? in
-                        guard let url = [gif.urls?.sd, gif.urls?.hd].compactMap({ $0 }).first(where: {
-                            filter.allowsReel(tags: gif.tags, url: $0)
-                        }) else { return nil }
+                        let sd = ReelPlaybackPolicy.validURL(gif.urls?.sd)?.absoluteString
+                        let hd = ReelPlaybackPolicy.validURL(gif.urls?.hd)?.absoluteString
+                        guard let url = sd ?? hd, filter.allowsReel(tags: gif.tags, url: url) else { return nil }
                         let user = users[gif.userName?.lowercased() ?? ""]
                         let profile = user?.profileUrl ?? gif.userName.map { "https://www.redgifs.com/users/\($0)" }
-                        return ReelElement(videoUrl: url, username: gif.userName, avatarUrl: user?.profileImageUrl,
-                            likes: gif.likes?.int, views: gif.views?.int, tags: gif.tags, verified: gif.verified,
+                        return ReelElement(source: source.rawValue, providerID: gif.id, videoUrl: url,
+                            standardURL: sd, highQualityURL: hd, posterURL: gif.urls?.poster ?? gif.urls?.thumbnail,
+                            username: gif.userName, avatarUrl: user?.profileImageUrl, likes: gif.likes?.int,
+                            views: gif.views?.int, tags: gif.tags, description: nil, verified: gif.verified,
                             externalUrl: profile, duration: gif.duration?.int, width: gif.width?.int, height: gif.height?.int)
                     }
                     complete(rows, gifs.count)
@@ -85,8 +98,11 @@ final class ReelsViewCoordinator {
                             filter.allowsReel(tags: tags, description: post.postDescription, url: $0)
                         }) else { return nil }
                         let profile = post.author?.name.map { "https://xxxtik.com/@" + $0.replacingOccurrences(of: " ", with: "") }
-                        return ReelElement(videoUrl: url, username: post.author?.name, avatarUrl: nil,
-                            likes: post.count?.reactions, views: post.reactionInitial, tags: tags,
+                        return ReelElement(source: source.rawValue, providerID: post.uuid ?? post.id.map { String($0) },
+                            videoUrl: url, standardURL: nil, highQualityURL: nil,
+                            posterURL: post.redGifsThumbnailURL ?? post.vimeoThumbnailURL,
+                            username: post.author?.name, avatarUrl: nil, likes: post.count?.reactions,
+                            views: post.reactionInitial, tags: tags, description: post.postDescription,
                             verified: post.author?.emailVerified, externalUrl: profile ?? post.source,
                             duration: nil, width: post.width, height: post.height)
                     }
@@ -104,9 +120,11 @@ final class ReelsViewCoordinator {
                         var name = post.producerName ?? ""
                         if let star = post.pornstars?.first?.name { name += "\n@\(star)" }
                         let profile = post.producerName.map { "https://tik-tok.porn/@" + $0.replacingOccurrences(of: " ", with: "") }
-                        return ReelElement(videoUrl: post.fileurl, username: name, avatarUrl: nil,
-                            likes: Int(post.likeCount ?? ""), views: nil, tags: tags, verified: nil,
-                            externalUrl: profile, duration: nil, width: nil, height: nil)
+                        return ReelElement(source: source.rawValue, providerID: post.videoID.map { String($0) },
+                            videoUrl: post.fileurl, standardURL: nil, highQualityURL: nil, posterURL: nil,
+                            username: name, avatarUrl: nil, likes: Int(post.likeCount ?? ""), views: nil,
+                            tags: tags, description: post.actionName, verified: nil, externalUrl: profile,
+                            duration: nil, width: nil, height: nil)
                     }
                     complete(rows, posts.count)
                 }

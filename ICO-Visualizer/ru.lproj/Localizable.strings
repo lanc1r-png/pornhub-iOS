@@ -109,3 +109,23 @@
 "Hide categories and tags" = "Скрыть категории и теги";
 "Author unavailable · Retry" = "Автор недоступен · Повторить";
 "Could not verify video metadata" = "Не удалось проверить данные видео";
+
+/* Stage 09: Reels 2.0 */
+"Like" = "Нравится";
+"Remove liked reel" = "Убрать из понравившихся";
+"Sound" = "Звук";
+"Mute" = "Выключить звук";
+"Unmute" = "Включить звук";
+"Playback position" = "Позиция воспроизведения";
+"Play or pause" = "Воспроизвести или поставить на паузу";
+"Liked reels" = "Понравившиеся";
+"Back to feed" = "Вернуться в ленту";
+"Prefer HD" = "Предпочитать HD";
+"Prefer SD" = "Предпочитать SD";
+"Original" = "Исходное";
+"No liked reels yet" = "Пока нет понравившихся роликов";
+"Could not load liked reels" = "Не удалось загрузить понравившиеся";
+"Could not save liked reels" = "Не удалось сохранить ролик";
+"Liked reels storage is full" = "Хранилище понравившихся заполнено";
+"HD" = "HD";
+"SD" = "SD";

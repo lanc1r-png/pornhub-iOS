@@ -1,285 +1,359 @@
-//
-//  ReelOverlayView.swift
-//  ICO-visualizer
-//
-//  TikTok-style overlay for the reels feed: action rail, author block, gradients.
-//
-
 import UIKit
 import SDWebImage
 
+/// Only the compact controls are interactive; the remaining view passes touches
+/// through to the video. Translucent solid controls avoid a blur per scrolling cell.
 final class ReelOverlayView: UIView {
-
-    // Callbacks
     var onProfile: (() -> Void)?
     var onShare: (() -> Void)?
     var onMute: (() -> Void)?
+    var onLike: (() -> Void)?
+    var onPlay: (() -> Void)?
+    var onRetry: (() -> Void)?
+    var onSeekStart: (() -> Void)?
+    var onSeekEnd: ((Double?) -> Void)?
 
-    private let bottomGradient = CAGradientLayer()
     private let topGradient = CAGradientLayer()
-
-    private let avatarView = UIImageView()
-    private let usernameLabel = UILabel()
-    private let verifiedView = UIImageView()
-    private let tagsLabel = UILabel()
-    private let sourceLabel = UILabel()
-    private var sourceGlass: UIVisualEffectView?
-
+    private let bottomGradient = CAGradientLayer()
+    private let avatar = UIButton(type: .custom)
+    private let avatarImage = UIImageView()
+    private let profile = UIButton(type: .system)
+    private let verified = UIImageView(image: UIImage(systemName: "checkmark.seal.fill"))
+    private let tags = UILabel()
+    private let source = UILabel()
     private let rail = UIStackView()
-    private var glassViews: [UIVisualEffectView] = []
-    private let likeIcon = UIImageView()
-    private let likeCountLabel = UILabel()
-    private let viewsCountLabel = UILabel()
-    private let muteIcon = UIImageView()
-    private let playGlass = Glass.make(shape: .capsule)
-    private let playIcon = UIImageView()
-
-    private(set) var isLiked = false
-    private var likeCount = 0
+    private let heart = UIButton(type: .system)
+    private let likes = UILabel()
+    private let views = UILabel()
+    private let share = UIButton(type: .system)
+    private let sound = UIButton(type: .system)
+    private let play = UIButton(type: .system)
+    private let retry = UIButton(type: .system)
+    private let spinner = UIActivityIndicatorView(style: .large)
+    private let slider = UISlider()
+    private let timeText = UILabel()
+    private var scrubbing = false
+    private var duration: Double?
+    private var playbackState: ReelsPlaybackController.State = .inactive
+    private var isLiked = false
+    private weak var heartBurst: UIImageView?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         build()
     }
 
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    required init?(coder: NSCoder) { fatalError("Programmatic overlay") }
 
-    // Let touches pass through to the video unless they hit a control.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let hit = super.hitTest(point, with: event)
-        return hit === self ? nil : hit
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        // Labels/stack whitespace must not prevent a tap or vertical swipe on the video.
+        var candidate: UIView? = hit
+        while let current = candidate, current !== self {
+            if current is UIControl { return hit }
+            candidate = current.superview
+        }
+        return nil
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        bottomGradient.frame = CGRect(x: 0, y: bounds.height - 400, width: bounds.width, height: 400)
-        topGradient.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 160)
-        avatarView.layer.cornerRadius = avatarView.bounds.width / 2
-        for glass in glassViews + [playGlass] { Glass.roundCapsuleIfNeeded(glass) }
-        if let sourceGlass = sourceGlass { Glass.roundCapsuleIfNeeded(sourceGlass) }
+        let bottom = min(bounds.height * 0.58, 380)
+        bottomGradient.frame = CGRect(x: 0, y: bounds.height - bottom, width: bounds.width, height: bottom)
+        topGradient.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(120, bounds.height * 0.2))
     }
-
-    // MARK: Build
 
     private func build() {
         backgroundColor = .clear
-        bottomGradient.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.72).cgColor]
-        topGradient.colors = [UIColor.black.withAlphaComponent(0.45).cgColor, UIColor.clear.cgColor]
+        isAccessibilityElement = false
+        topGradient.colors = [UIColor.black.withAlphaComponent(0.52).cgColor, UIColor.clear.cgColor]
+        bottomGradient.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.9).cgColor]
         layer.addSublayer(topGradient)
         layer.addSublayer(bottomGradient)
 
-        // Source chip (top-left)
-        let glass = Glass.make(shape: .capsule, fallbackFill: UIColor.black.withAlphaComponent(0.25))
-        glass.isUserInteractionEnabled = false
-        addSubview(glass)
-        sourceLabel.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
-        sourceLabel.textColor = .white
-        sourceLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(sourceLabel)
-        sourceGlass = glass
+        avatar.translatesAutoresizingMaskIntoConstraints = false
+        avatar.layer.cornerRadius = 22
+        avatar.clipsToBounds = true
+        avatar.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        avatar.isAccessibilityElement = false
+        avatarImage.translatesAutoresizingMaskIntoConstraints = false
+        avatarImage.contentMode = .scaleAspectFill
+        avatarImage.tintColor = .white
+        avatarImage.isUserInteractionEnabled = false
+        avatar.addSubview(avatarImage)
+        avatar.addTarget(self, action: #selector(profileTapped), for: .touchUpInside)
         NSLayoutConstraint.activate([
-            sourceLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 28),
-            sourceLabel.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 18),
-            glass.leadingAnchor.constraint(equalTo: sourceLabel.leadingAnchor, constant: -12),
-            glass.trailingAnchor.constraint(equalTo: sourceLabel.trailingAnchor, constant: 12),
-            glass.topAnchor.constraint(equalTo: sourceLabel.topAnchor, constant: -7),
-            glass.bottomAnchor.constraint(equalTo: sourceLabel.bottomAnchor, constant: 7)
+            avatar.widthAnchor.constraint(equalToConstant: 44),
+            avatar.heightAnchor.constraint(equalToConstant: 44),
+            avatarImage.topAnchor.constraint(equalTo: avatar.topAnchor),
+            avatarImage.bottomAnchor.constraint(equalTo: avatar.bottomAnchor),
+            avatarImage.leadingAnchor.constraint(equalTo: avatar.leadingAnchor),
+            avatarImage.trailingAnchor.constraint(equalTo: avatar.trailingAnchor)
         ])
 
-        // Author block (bottom-left)
-        avatarView.translatesAutoresizingMaskIntoConstraints = false
-        avatarView.contentMode = .scaleAspectFill
-        avatarView.clipsToBounds = true
-        avatarView.layer.borderWidth = 2
-        avatarView.layer.borderColor = UIColor.white.cgColor
-        avatarView.backgroundColor = UIColor.white.withAlphaComponent(0.15)
-        avatarView.isUserInteractionEnabled = true
-        avatarView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(profileTapped)))
-
-        usernameLabel.font = UIFont.systemFont(ofSize: 17, weight: .bold)
-        usernameLabel.textColor = .white
-        usernameLabel.numberOfLines = 2
-        usernameLabel.isUserInteractionEnabled = true
-        usernameLabel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(profileTapped)))
-
-        verifiedView.image = UIImage(systemName: "checkmark.seal.fill")
-        verifiedView.tintColor = ColorLayout.default_orange
-        verifiedView.setContentHuggingPriority(.required, for: .horizontal)
-
-        let nameRow = UIStackView(arrangedSubviews: [avatarView, usernameLabel, verifiedView, UIView()])
+        var profileConfig = UIButton.Configuration.plain()
+        profileConfig.baseForegroundColor = .white
+        profileConfig.contentInsets = .zero
+        profileConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { input in
+            var attributes = input
+            attributes.font = UIFont.preferredFont(forTextStyle: .headline)
+            return attributes
+        }
+        profile.configuration = profileConfig
+        profile.contentHorizontalAlignment = .leading
+        profile.titleLabel?.numberOfLines = 2
+        profile.addTarget(self, action: #selector(profileTapped), for: .touchUpInside)
+        let profileHeight = profile.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        profileHeight.priority = .defaultHigh
+        profileHeight.isActive = true
+        verified.tintColor = ColorLayout.default_orange
+        verified.contentMode = .scaleAspectFit
+        verified.widthAnchor.constraint(equalToConstant: 16).isActive = true
+        verified.heightAnchor.constraint(equalToConstant: 16).isActive = true
+        verified.setContentHuggingPriority(.required, for: .horizontal)
+        let nameRow = UIStackView(arrangedSubviews: [avatar, profile, verified])
         nameRow.axis = .horizontal
-        nameRow.spacing = 10
         nameRow.alignment = .center
+        nameRow.spacing = 6
 
-        tagsLabel.font = UIFont.systemFont(ofSize: 14, weight: .regular)
-        tagsLabel.textColor = UIColor.white.withAlphaComponent(0.88)
-        tagsLabel.numberOfLines = 2
-
-        let info = UIStackView(arrangedSubviews: [nameRow, tagsLabel])
+        for label in [tags, source, likes, views, timeText] {
+            label.font = .preferredFont(forTextStyle: .caption1)
+            label.adjustsFontForContentSizeCategory = true
+            label.textColor = .white
+        }
+        tags.numberOfLines = 2
+        source.textColor = UIColor.white.withAlphaComponent(0.75)
+        likes.textAlignment = .center
+        views.textAlignment = .center
+        timeText.textAlignment = .right
+        timeText.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        let info = UIStackView(arrangedSubviews: [source, nameRow, tags])
         info.axis = .vertical
-        info.spacing = 10
+        info.spacing = 4
         info.translatesAutoresizingMaskIntoConstraints = false
         addSubview(info)
 
-        // Action rail (right)
+        style(heart, symbol: "heart", title: "Like".localized, target: #selector(likeTapped))
+        style(share, symbol: "square.and.arrow.up", title: "Share".localized, target: #selector(shareTapped))
+        style(sound, symbol: "speaker.slash.fill", title: "Sound".localized, target: #selector(muteTapped))
+        let count = UIStackView(arrangedSubviews: [heart, likes])
+        count.axis = .vertical
+        count.alignment = .center
+        count.spacing = 3
         rail.axis = .vertical
-        rail.spacing = 12
         rail.alignment = .center
+        rail.spacing = 9
         rail.translatesAutoresizingMaskIntoConstraints = false
+        rail.addArrangedSubview(count)
+        rail.addArrangedSubview(views)
+        rail.addArrangedSubview(share)
+        rail.addArrangedSubview(sound)
         addSubview(rail)
 
-        rail.addArrangedSubview(makeRailButton(icon: likeIcon, symbol: "heart.fill", countLabel: likeCountLabel, action: #selector(likeTapped)))
-        rail.addArrangedSubview(makeRailButton(icon: UIImageView(), symbol: "eye.fill", countLabel: viewsCountLabel, action: nil))
-        rail.addArrangedSubview(makeRailButton(icon: UIImageView(), symbol: "arrowshape.turn.up.right.fill", countLabel: nil, action: #selector(shareTapped)))
-        rail.addArrangedSubview(makeRailButton(icon: muteIcon, symbol: "speaker.slash.fill", countLabel: nil, action: #selector(muteTapped)))
+        slider.translatesAutoresizingMaskIntoConstraints = false
+        slider.minimumValue = 0
+        slider.maximumValue = 1
+        slider.minimumTrackTintColor = .white
+        slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.28)
+        slider.accessibilityLabel = "Playback position".localized
+        slider.isContinuous = true
+        slider.setThumbImage(UIImage(systemName: "circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))?.withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
+        slider.addTarget(self, action: #selector(seekStarted), for: .touchDown)
+        slider.addTarget(self, action: #selector(seekChanged), for: .valueChanged)
+        slider.addTarget(self, action: #selector(seekEnded), for: [.touchUpInside, .touchUpOutside])
+        slider.addTarget(self, action: #selector(seekCancelled), for: .touchCancel)
+        let progress = UIStackView(arrangedSubviews: [slider, timeText])
+        progress.axis = .horizontal
+        progress.alignment = .center
+        progress.spacing = 8
+        progress.translatesAutoresizingMaskIntoConstraints = false
+        timeText.setContentHuggingPriority(.required, for: .horizontal)
+        addSubview(progress)
 
-        // Pause indicator
-        playGlass.translatesAutoresizingMaskIntoConstraints = false
-        playGlass.isUserInteractionEnabled = false
-        playIcon.image = UIImage(systemName: "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 32, weight: .bold))
-        playIcon.tintColor = .white
-        playIcon.translatesAutoresizingMaskIntoConstraints = false
-        playGlass.alpha = 0
-        playIcon.alpha = 0
-        addSubview(playGlass)
-        addSubview(playIcon)
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        spinner.color = .white
+        spinner.hidesWhenStopped = true
+        spinner.isUserInteractionEnabled = false
+        addSubview(spinner)
+        style(play, symbol: "play.fill", title: "Play".localized, target: #selector(playTapped), size: 64)
+        style(retry, symbol: "arrow.clockwise", title: "Retry loading".localized, target: #selector(retryTapped), size: 64)
+        addSubview(play)
+        addSubview(retry)
 
         NSLayoutConstraint.activate([
-            avatarView.widthAnchor.constraint(equalToConstant: 44),
-            avatarView.heightAnchor.constraint(equalToConstant: 44),
-            info.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            progress.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            progress.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            progress.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -2),
+            slider.heightAnchor.constraint(equalToConstant: 44),
+            info.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 16),
             info.trailingAnchor.constraint(equalTo: rail.leadingAnchor, constant: -10),
-            info.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -118),
-            rail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            rail.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -118),
-            playGlass.centerXAnchor.constraint(equalTo: centerXAnchor),
-            playGlass.centerYAnchor.constraint(equalTo: centerYAnchor),
-            playGlass.widthAnchor.constraint(equalToConstant: 88),
-            playGlass.heightAnchor.constraint(equalToConstant: 88),
-            playIcon.centerXAnchor.constraint(equalTo: playGlass.centerXAnchor, constant: 3),
-            playIcon.centerYAnchor.constraint(equalTo: playGlass.centerYAnchor)
+            info.bottomAnchor.constraint(equalTo: progress.topAnchor, constant: -8),
+            rail.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            rail.bottomAnchor.constraint(equalTo: progress.topAnchor, constant: -10),
+            spinner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
+            play.centerXAnchor.constraint(equalTo: centerXAnchor),
+            play.centerYAnchor.constraint(equalTo: centerYAnchor),
+            retry.centerXAnchor.constraint(equalTo: centerXAnchor),
+            retry.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
+        setState(.inactive)
+        updateProgress(elapsed: 0, duration: nil)
     }
 
-    private func makeRailButton(icon: UIImageView, symbol: String, countLabel: UILabel?, action: Selector?) -> UIView {
-        let circle = UIView()
-        circle.translatesAutoresizingMaskIntoConstraints = false
-        let glass = Glass.make(shape: .capsule, fallbackFill: UIColor.black.withAlphaComponent(0.28))
-        glass.isUserInteractionEnabled = false
-        glassViews.append(glass)
-        circle.addSubview(glass)
-        icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold))
-        icon.tintColor = .white
-        icon.contentMode = .scaleAspectFit
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        circle.addSubview(icon)
-        NSLayoutConstraint.activate([
-            circle.widthAnchor.constraint(equalToConstant: 44),
-            circle.heightAnchor.constraint(equalToConstant: 44),
-            glass.leadingAnchor.constraint(equalTo: circle.leadingAnchor),
-            glass.trailingAnchor.constraint(equalTo: circle.trailingAnchor),
-            glass.topAnchor.constraint(equalTo: circle.topAnchor),
-            glass.bottomAnchor.constraint(equalTo: circle.bottomAnchor),
-            icon.centerXAnchor.constraint(equalTo: circle.centerXAnchor),
-            icon.centerYAnchor.constraint(equalTo: circle.centerYAnchor)
-        ])
-        if let action = action {
-            let tap = UITapGestureRecognizer(target: self, action: action)
-            circle.addGestureRecognizer(tap)
-            circle.isUserInteractionEnabled = true
-        }
-        let column = UIStackView(arrangedSubviews: [circle])
-        column.axis = .vertical
-        column.spacing = 4
-        column.alignment = .center
-        if let countLabel = countLabel {
-            countLabel.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
-            countLabel.textColor = .white
-            countLabel.textAlignment = .center
-            column.addArrangedSubview(countLabel)
-        }
-        return column
+    private func style(_ button: UIButton, symbol: String, title: String, target: Selector, size: CGFloat = 44) {
+        button.translatesAutoresizingMaskIntoConstraints = false
+        var config = UIButton.Configuration.filled()
+        config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size == 44 ? 20 : 26, weight: .semibold))
+        config.baseForegroundColor = .white
+        config.baseBackgroundColor = UIColor.black.withAlphaComponent(UIAccessibility.isReduceTransparencyEnabled ? 1 : 0.66)
+        config.cornerStyle = .capsule
+        config.contentInsets = .zero
+        button.configuration = config
+        button.widthAnchor.constraint(equalToConstant: size).isActive = true
+        button.heightAnchor.constraint(equalToConstant: size).isActive = true
+        button.accessibilityLabel = title
+        button.addTarget(self, action: target, for: .touchUpInside)
     }
 
-    // MARK: Configure
-
-    func configure(username: String?, avatarURL: URL?, verified: Bool, tags: [String]?, likes: Int?, views: Int?, source: String, isAudioOn: Bool) {
-        usernameLabel.text = username
-        verifiedView.isHidden = !verified
-        tagsLabel.text = (tags?.isEmpty ?? true) ? "" : "#" + (tags ?? []).prefix(6).joined(separator: " #")
-        sourceLabel.text = source
+    func configure(item: ReelElement, liked: Bool, audioOn: Bool) {
+        avatarImage.sd_cancelCurrentImageLoad()
         let placeholder = UIImage(systemName: "person.crop.circle.fill")
-        avatarView.tintColor = UIColor.white.withAlphaComponent(0.6)
-        if let avatarURL = avatarURL {
-            avatarView.sd_setImage(with: avatarURL, placeholderImage: placeholder)
+        avatarImage.image = placeholder
+        if let url = ReelPlaybackPolicy.validURL(item.avatarUrl) {
+            avatarImage.sd_setImage(with: url, placeholderImage: placeholder, options: [.scaleDownLargeImages], completed: nil)
+        }
+        var config = profile.configuration
+        config?.title = item.username ?? item.sourceTitle
+        profile.configuration = config
+        profile.accessibilityLabel = item.username ?? item.sourceTitle
+        profile.isEnabled = ReelPlaybackPolicy.validURL(item.externalUrl) != nil
+        avatar.isEnabled = profile.isEnabled
+        verified.isHidden = item.verified != true
+        source.text = item.sourceTitle.localized
+        let text = (item.tags ?? []).prefix(6).map { "#" + $0 }.joined(separator: "  ")
+        tags.text = text
+        tags.isHidden = text.isEmpty
+        likes.text = item.likes.map { Double($0).shortStringRepresentation }
+        likes.isHidden = item.likes == nil
+        views.text = item.views.map { "◉ " + Double($0).shortStringRepresentation }
+        views.isHidden = item.views == nil
+        views.accessibilityLabel = item.views.map { String(format: "%@ Views".localized, Double($0).shortStringRepresentation) }
+        setLiked(liked)
+        updateAudio(audioOn)
+        setState(.inactive)
+        updateProgress(elapsed: 0, duration: nil)
+    }
+
+    func setLiked(_ value: Bool) {
+        isLiked = value
+        var config = heart.configuration
+        config?.image = UIImage(systemName: value ? "heart.fill" : "heart", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
+        config?.baseForegroundColor = value ? .systemPink : .white
+        heart.configuration = config
+        heart.accessibilityLabel = (value ? "Remove liked reel" : "Like").localized
+        heart.accessibilityValue = value ? "Saved".localized : nil
+        // Provider counts remain unmodified. Saving locally is not a network reaction.
+    }
+
+    func updateAudio(_ enabled: Bool) {
+        var config = sound.configuration
+        config?.image = UIImage(systemName: enabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+        sound.configuration = config
+        sound.accessibilityLabel = (enabled ? "Mute" : "Unmute").localized
+    }
+
+    func setState(_ state: ReelsPlaybackController.State) {
+        playbackState = state
+        if state == .loading || state == .buffering { spinner.startAnimating() } else { spinner.stopAnimating() }
+        play.isHidden = state != .paused || scrubbing
+        retry.isHidden = state != .failed
+        slider.isEnabled = duration != nil && state != .inactive && state != .failed
+    }
+
+    func updateProgress(elapsed: Double, duration: Double?) {
+        guard !scrubbing else { return }
+        self.duration = duration
+        if let duration = duration, let fraction = ReelPlaybackPolicy.fraction(elapsed: elapsed, duration: duration) {
+            slider.value = Float(fraction)
+            slider.isEnabled = playbackState != .inactive && playbackState != .failed
+            timeText.text = format(elapsed) + " / " + format(duration)
+            slider.accessibilityValue = format(elapsed) + " / " + format(duration)
         } else {
-            avatarView.image = placeholder
-        }
-        isLiked = false
-        likeCount = likes ?? 0
-        likeIcon.tintColor = .white
-        likeCountLabel.text = likes == nil ? "" : Double(likeCount).shortStringRepresentation
-        likeCountLabel.superview?.isHidden = false
-        viewsCountLabel.text = views.map { Double($0).shortStringRepresentation } ?? ""
-        viewsCountLabel.superview?.isHidden = views == nil
-        updateAudio(isOn: isAudioOn)
-        setPaused(false)
-    }
-
-    func updateAudio(isOn: Bool) {
-        let name = isOn ? "speaker.wave.2.fill" : "speaker.slash.fill"
-        muteIcon.image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold))
-    }
-
-    func setPaused(_ paused: Bool) {
-        UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0, options: [.beginFromCurrentState]) {
-            self.playGlass.alpha = paused ? 1 : 0
-            self.playIcon.alpha = paused ? 1 : 0
-            self.playGlass.transform = paused ? .identity : CGAffineTransform(scaleX: 0.8, y: 0.8)
+            slider.value = 0
+            slider.isEnabled = false
+            timeText.text = "—"
+            slider.accessibilityValue = nil
         }
     }
 
-    // MARK: Actions
+    private func format(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0, seconds < Double(Int.max) else { return "—" }
+        let value = Int(seconds)
+        return String(value / 60) + ":" + String(format: "%02d", value % 60)
+    }
 
     @objc private func profileTapped() { onProfile?() }
+    @objc private func likeTapped() { onLike?() }
     @objc private func shareTapped() { onShare?() }
     @objc private func muteTapped() { onMute?() }
+    @objc private func playTapped() { onPlay?() }
+    @objc private func retryTapped() { onRetry?() }
 
-    @objc private func likeTapped() { setLiked(!isLiked, animated: true) }
+    @objc private func seekStarted() {
+        scrubbing = true
+        onSeekStart?()
+    }
 
-    func setLiked(_ liked: Bool, animated: Bool) {
-        guard liked != isLiked else { return }
-        isLiked = liked
-        likeCount += liked ? 1 : -1
-        likeCountLabel.text = Double(max(likeCount, 0)).shortStringRepresentation
-        likeIcon.tintColor = liked ? UIColor(red: 1, green: 0.23, blue: 0.36, alpha: 1) : .white
-        if animated {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            likeIcon.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
-            UIView.animate(withDuration: 0.5, delay: 0, usingSpringWithDamping: 0.45, initialSpringVelocity: 0.9, options: []) {
-                self.likeIcon.transform = .identity
-            }
+    @objc private func seekChanged() {
+        guard let duration = duration else { return }
+        timeText.text = format(Double(slider.value) * duration) + " / " + format(duration)
+        // VoiceOver adjusts the slider without delivering a touch-down/up pair.
+        if !scrubbing {
+            onSeekStart?()
+            onSeekEnd?(Double(slider.value))
         }
     }
 
-    /// Big heart that pops where the user double-tapped.
-    func showHeartBurst(at point: CGPoint) {
-        setLiked(true, animated: true)
-        let heart = UIImageView(image: UIImage(systemName: "heart.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 96, weight: .bold)))
-        heart.tintColor = UIColor(red: 1, green: 0.23, blue: 0.36, alpha: 1)
-        heart.sizeToFit()
-        heart.center = point
-        heart.transform = CGAffineTransform(scaleX: 0.3, y: 0.3).rotated(by: CGFloat.random(in: -0.35...0.35))
-        heart.alpha = 0
-        addSubview(heart)
-        UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.5, initialSpringVelocity: 0.8, options: []) {
-            heart.alpha = 1
-            heart.transform = CGAffineTransform(scaleX: 1.1, y: 1.1)
-        } completion: { _ in
-            UIView.animate(withDuration: 0.35, delay: 0.25, options: [.curveEaseIn]) {
-                heart.alpha = 0
-                heart.transform = CGAffineTransform(scaleX: 1.5, y: 1.5).translatedBy(x: 0, y: -40)
-            } completion: { _ in heart.removeFromSuperview() }
-        }
+    @objc private func seekEnded() {
+        guard scrubbing else { return }
+        scrubbing = false
+        onSeekEnd?(Double(slider.value))
+    }
+
+    @objc private func seekCancelled() {
+        guard scrubbing else { return }
+        scrubbing = false
+        onSeekEnd?(nil)
+    }
+
+    func showHeart(at point: CGPoint) {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        heartBurst?.removeFromSuperview()
+        let image = UIImageView(image: UIImage(systemName: "heart.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 74, weight: .bold)))
+        image.tintColor = .systemPink
+        image.sizeToFit()
+        image.center = point
+        image.isUserInteractionEnabled = false
+        image.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+        image.alpha = 0
+        heartBurst = image
+        addSubview(image)
+        UIView.animate(withDuration: 0.25, animations: {
+            image.alpha = 1
+            image.transform = .identity
+        }, completion: { _ in
+            UIView.animate(withDuration: 0.3, delay: 0.15, options: [], animations: { image.alpha = 0 }, completion: { _ in image.removeFromSuperview() })
+        })
+    }
+
+    func clear() {
+        avatarImage.sd_cancelCurrentImageLoad()
+        avatarImage.image = nil
+        heartBurst?.removeFromSuperview()
+        scrubbing = false
+        duration = nil
+        setState(.inactive)
+        updateProgress(elapsed: 0, duration: nil)
     }
 }

@@ -44,3 +44,25 @@
 "Hide categories and tags" = "Hide categories and tags";
 "Author unavailable · Retry" = "Author unavailable · Retry";
 "Could not verify video metadata" = "Could not verify video metadata";
+
+/* Stage 09: Reels 2.0 */
+"Like" = "Like";
+"Remove liked reel" = "Remove liked reel";
+"Sound" = "Sound";
+"Mute" = "Mute";
+"Unmute" = "Unmute";
+"Playback position" = "Playback position";
+"Play or pause" = "Play or pause";
+"Liked reels" = "Liked reels";
+"Back to feed" = "Back to feed";
+"Prefer HD" = "Prefer HD";
+"Prefer SD" = "Prefer SD";
+"Original" = "Original";
+"No liked reels yet" = "No liked reels yet";
+"Could not load liked reels" = "Could not load liked reels";
+"Could not save liked reels" = "Could not save liked reels";
+"Liked reels storage is full" = "Liked reels storage is full";
+"XXX Tik" = "XXX Tik";
+"Tik Porn" = "Tik Porn";
+"HD" = "HD";
+"SD" = "SD";

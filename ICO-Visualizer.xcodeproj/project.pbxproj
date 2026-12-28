@@ -67,7 +67,6 @@
 		AD51F78A273BF0750006DCEB /* ReelsViewCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD51F789273BF0750006DCEB /* ReelsViewCoordinator.swift */; };
 		AD51F78C273BF07F0006DCEB /* ReelsViewControllerDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD51F78B273BF07F0006DCEB /* ReelsViewControllerDelegate.swift */; };
 		AD51F78F273BF23A0006DCEB /* ReelCollectionViewCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD51F78E273BF23A0006DCEB /* ReelCollectionViewCell.swift */; };
-		AD51F791273BF25A0006DCEB /* ReelCollectionViewCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = AD51F790273BF25A0006DCEB /* ReelCollectionViewCell.xib */; };
 		AD51F7AA273C53E90006DCEB /* UIScreen+Extensions.swift.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD51F7A9273C53E90006DCEB /* UIScreen+Extensions.swift.swift */; };
 		AD51F7AC273C71E90006DCEB /* IconTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD51F7AB273C71E90006DCEB /* IconTextView.swift */; };
 		AD581927273D478900CFBDC5 /* TikResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD581926273D478900CFBDC5 /* TikResponse.swift */; };
@@ -126,6 +125,8 @@
 		AC0000000000000000000C03 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A05 /* Glass.swift */; };
 		AC0000000000000000000C04 /* VideoDetailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A06 /* VideoDetailViewController.swift */; };
 		AC0000000000000000000C62 /* VideoExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A62 /* VideoExtras.swift */; };
+		AC0000000000000000000C67 /* ReelLikesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A67 /* ReelLikesStore.swift */; };
+		AC0000000000000000000C66 /* ReelsPlaybackController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A66 /* ReelsPlaybackController.swift */; };
 		AC0000000000000000000C65 /* CommentsSheetController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A65 /* CommentsSheetController.swift */; };
 		AC0000000000000000000C64 /* PlayerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A64 /* PlayerEngine.swift */; };
 		AC0000000000000000000C63 /* PlaybackPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A63 /* PlaybackPolicy.swift */; };
@@ -262,6 +263,8 @@
 		AC0000000000000000000A05 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Glass.swift; path = "ICO-Visualizer/Extensions/Glass.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A06 /* VideoDetailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoDetailViewController.swift; path = "ICO-Visualizer/Controllers/VideoPreview/VideoDetailViewController.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A62 /* VideoExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoExtras.swift; path = "ICO-Visualizer/Services/VideoExtras.swift"; sourceTree = SOURCE_ROOT; };
+		AC0000000000000000000A67 /* ReelLikesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReelLikesStore.swift; path = "ICO-Visualizer/Services/ReelLikesStore.swift"; sourceTree = SOURCE_ROOT; };
+		AC0000000000000000000A66 /* ReelsPlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReelsPlaybackController.swift; path = "ICO-Visualizer/Controllers/ReelsView/ReelsPlaybackController.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A65 /* CommentsSheetController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CommentsSheetController.swift; path = "ICO-Visualizer/Controllers/VideoPreview/CommentsSheetController.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A64 /* PlayerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlayerEngine.swift; path = "ICO-Visualizer/Controllers/VideoPreview/PlayerEngine.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A63 /* PlaybackPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlaybackPolicy.swift; path = "ICO-Visualizer/Services/PlaybackPolicy.swift"; sourceTree = SOURCE_ROOT; };
@@ -460,6 +463,8 @@
 				AC0000000000000000000A07 /* ReelOverlayView.swift */,
 				AC0000000000000000000A06 /* VideoDetailViewController.swift */,
 				AC0000000000000000000A62 /* VideoExtras.swift */,
+				AC0000000000000000000A67 /* ReelLikesStore.swift */,
+				AC0000000000000000000A66 /* ReelsPlaybackController.swift */,
 				AC0000000000000000000A65 /* CommentsSheetController.swift */,
 				AC0000000000000000000A64 /* PlayerEngine.swift */,
 				AC0000000000000000000A63 /* PlaybackPolicy.swift */,
@@ -782,7 +787,6 @@
 				AD13B9BD27354D5E006676C2 /* AppIconDuet@2x.png in Resources */,
 				AD13B9BC27354D5E006676C2 /* AppIconDevelopPremium.png in Resources */,
 				AD13B9A627354D5E006676C2 /* AppIconBase2.png in Resources */,
-				AD51F791273BF25A0006DCEB /* ReelCollectionViewCell.xib in Resources */,
 				AD13B9B627354D5E006676C2 /* AppIconDuet@3x.png in Resources */,
 				AD13B9C8273573E6006676C2 /* StarsCarouselCollectionViewCell.xib in Resources */,
 				AD13B9B527354D5E006676C2 /* DarkIcon@3x.png in Resources */,
@@ -864,6 +868,8 @@
 				AC0000000000000000000C05 /* ReelOverlayView.swift in Sources */,
 				AC0000000000000000000C04 /* VideoDetailViewController.swift in Sources */,
 				AC0000000000000000000C62 /* VideoExtras.swift in Sources */,
+				AC0000000000000000000C67 /* ReelLikesStore.swift in Sources */,
+				AC0000000000000000000C66 /* ReelsPlaybackController.swift in Sources */,
 				AC0000000000000000000C65 /* CommentsSheetController.swift in Sources */,
 				AC0000000000000000000C64 /* PlayerEngine.swift in Sources */,
 				AC0000000000000000000C63 /* PlaybackPolicy.swift in Sources */,

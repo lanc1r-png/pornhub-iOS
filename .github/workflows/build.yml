@@ -27,7 +27,7 @@ jobs:
 
       - name: Test models, pagination, network, cache and playback policy
         run: |
-          swiftc -swift-version 5 ICO-Visualizer/Models/VideosResponseModel.swift ICO-Visualizer/Services/ContentFilter.swift ICO-Visualizer/Services/NetworkClient.swift ICO-Visualizer/Services/CatalogCache.swift ICO-Visualizer/Services/PlaybackPolicy.swift ICO-Visualizer/Services/VideoExtras.swift Tests/main.swift -o "$RUNNER_TEMP/regressions"
+          swiftc -swift-version 5 ICO-Visualizer/Models/VideosResponseModel.swift ICO-Visualizer/Services/ContentFilter.swift ICO-Visualizer/Services/NetworkClient.swift ICO-Visualizer/Services/CatalogCache.swift ICO-Visualizer/Services/PlaybackPolicy.swift ICO-Visualizer/Services/VideoExtras.swift ICO-Visualizer/Models/ReelElement.swift ICO-Visualizer/Services/ReelLikesStore.swift Tests/main.swift -o "$RUNNER_TEMP/regressions"
           "$RUNNER_TEMP/regressions"
 
       - name: Install CocoaPods dependencies

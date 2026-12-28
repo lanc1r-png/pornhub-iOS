@@ -35,6 +35,12 @@ class UserPreferences{
         }
     }
     
+    /// Reels quality is separate from the long-form player preference.
+    var preferHDReels: Bool {
+        get { UserDefaults.standard.object(forKey: "reels.preferHD") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "reels.preferHD") }
+    }
+
     var userPin: String? {
         get{
             return UserDefaults.standard.string(forKey: "userPin")
