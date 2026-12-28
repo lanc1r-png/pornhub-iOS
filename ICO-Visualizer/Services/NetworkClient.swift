@@ -180,7 +180,7 @@ final class NetworkClient {
 
         let task = session.dataTask(with: flight.request) { [weak self, weak flight] data, response, error in
             guard let self = self, let flight = flight else { return }
-            self.state.async {
+            self.state.async { [self, flight] in
                 guard self.pending[key] === flight else { return }
                 flight.task = nil
                 let http = response as? HTTPURLResponse

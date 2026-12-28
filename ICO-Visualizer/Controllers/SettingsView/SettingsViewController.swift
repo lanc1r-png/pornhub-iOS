@@ -242,11 +242,11 @@ final class SettingsViewController: UITableViewController {
             guard let self = self else { return }
             self.clearingCache = true
             self.rebuild()
-            DispatchQueue.global(qos: .utility).async {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
                 let catalogCleared = CatalogCache.shared.clear()
-                DispatchQueue.main.async {
+                DispatchQueue.main.async { [weak self = self] in
                     SDImageCache.shared.clearMemory()
-                    SDImageCache.shared.clearDisk(onCompletion: { [weak self] in
+                    SDImageCache.shared.clearDisk(onCompletion: { [weak self = self] in
                         DispatchQueue.main.async {
                             guard let self = self else { return }
                             self.clearingCache = false

@@ -52,8 +52,8 @@ private final class ProfileGalleryController: UIViewController, UIScrollViewDele
     private let spinner = UIActivityIndicatorView(style: .large)
     private let retry = UIButton(type: .system)
     private var generation = UUID()
-    private lazy var previous = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: self, action: #selector(previousPhoto))
-    private lazy var next = UIBarButtonItem(image: UIImage(systemName: "chevron.right"), style: .plain, target: self, action: #selector(nextPhoto))
+    private lazy var previousPhotoButton = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: self, action: #selector(previousPhoto))
+    private lazy var nextPhotoButton = UIBarButtonItem(image: UIImage(systemName: "chevron.right"), style: .plain, target: self, action: #selector(nextPhoto))
 
     init(urls: [String], index: Int) {
         self.urls = urls
@@ -67,9 +67,9 @@ private final class ProfileGalleryController: UIViewController, UIScrollViewDele
         super.viewDidLoad()
         view.backgroundColor = .black
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
-        navigationItem.rightBarButtonItems = [next, previous]
-        previous.accessibilityLabel = "Previous photo".localized
-        next.accessibilityLabel = "Next photo".localized
+        navigationItem.rightBarButtonItems = [nextPhotoButton, previousPhotoButton]
+        previousPhotoButton.accessibilityLabel = "Previous photo".localized
+        nextPhotoButton.accessibilityLabel = "Next photo".localized
 
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.minimumZoomScale = 1
@@ -131,8 +131,8 @@ private final class ProfileGalleryController: UIViewController, UIScrollViewDele
         spinner.startAnimating()
         title = "\(index + 1) / \(urls.count)"
         image.accessibilityLabel = String(format: "Photo %d".localized, index + 1)
-        previous.isEnabled = index > 0
-        next.isEnabled = index + 1 < urls.count
+        previousPhotoButton.isEnabled = index > 0
+        nextPhotoButton.isEnabled = index + 1 < urls.count
         // Render the URL actually provided by the source, without additional resizing.
         image.sd_setImage(with: url, placeholderImage: nil, options: [.retryFailed, .avoidAutoSetImage], completed: { [weak self] value, _, _, _ in
             guard let self = self, self.generation == id else { return }
