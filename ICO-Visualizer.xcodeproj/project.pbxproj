@@ -134,6 +134,7 @@
 		AC0000000000000000000C05 /* ReelOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A07 /* ReelOverlayView.swift */; };
 		AC0000000000000000000C06 /* VideoScraper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A08 /* VideoScraper.swift */; };
 		AC0000000000000000000C07 /* ChannelViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A09 /* ChannelViewController.swift */; };
+		AC0000000000000000000C68 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000A68 /* LibraryStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -272,6 +273,7 @@
 		AC0000000000000000000A07 /* ReelOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReelOverlayView.swift; path = "ICO-Visualizer/Controllers/Cells/ReelCell/ReelOverlayView.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A08 /* VideoScraper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoScraper.swift; path = "ICO-Visualizer/Extensions/VideoScraper.swift"; sourceTree = SOURCE_ROOT; };
 		AC0000000000000000000A09 /* ChannelViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ChannelViewController.swift; path = "ICO-Visualizer/Controllers/VideoPreview/ChannelViewController.swift"; sourceTree = SOURCE_ROOT; };
+		AC0000000000000000000A68 /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LibraryStore.swift; path = "ICO-Visualizer/Services/LibraryStore.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -464,6 +466,7 @@
 				AC0000000000000000000A06 /* VideoDetailViewController.swift */,
 				AC0000000000000000000A62 /* VideoExtras.swift */,
 				AC0000000000000000000A67 /* ReelLikesStore.swift */,
+				AC0000000000000000000A68 /* LibraryStore.swift */,
 				AC0000000000000000000A66 /* ReelsPlaybackController.swift */,
 				AC0000000000000000000A65 /* CommentsSheetController.swift */,
 				AC0000000000000000000A64 /* PlayerEngine.swift */,
@@ -869,6 +872,7 @@
 				AC0000000000000000000C04 /* VideoDetailViewController.swift in Sources */,
 				AC0000000000000000000C62 /* VideoExtras.swift in Sources */,
 				AC0000000000000000000C67 /* ReelLikesStore.swift in Sources */,
+				AC0000000000000000000C68 /* LibraryStore.swift in Sources */,
 				AC0000000000000000000C66 /* ReelsPlaybackController.swift in Sources */,
 				AC0000000000000000000C65 /* CommentsSheetController.swift in Sources */,
 				AC0000000000000000000C64 /* PlayerEngine.swift in Sources */,

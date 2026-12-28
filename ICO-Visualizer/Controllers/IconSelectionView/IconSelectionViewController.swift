@@ -1,77 +1,85 @@
-//
-//  IconSelectionViewController.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 05/11/21.
-//  Copyright © 2021 Anonymous. All rights reserved.
-//
-
 import UIKit
 
-class IconSelectionViewController: BaseViewController {
-    
-    private var icons: [String] = ["AlternateAppIconDuet", "AlternateAppIconSphere", "AlternateAppIconArmony"]
-    
+final class IconSelectionViewController: UITableViewController {
+    private struct Icon {
+        let id: String?
+        let title: String
+        let image: String
+    }
+
+    private static let candidates = [
+        Icon(id: nil, title: "Default Icon", image: "AppIconBase"),
+        Icon(id: "AlternateAppIconDuet", title: "Duet", image: "AppIconDuet"),
+        Icon(id: "AlternateAppIconSphere", title: "Sphere", image: "AppIconSphere"),
+        Icon(id: "AlternateAppIconArmony", title: "Armony", image: "AppIconArmony"),
+        Icon(id: "AlternateAppIconBase2", title: "Base 2", image: "AppIconBase2"),
+        Icon(id: "AlternateAppIconBase3", title: "Base 3", image: "AppIconBase3"),
+        Icon(id: "AlternateAppIconBase4", title: "Base 4", image: "AppIconBase4"),
+        Icon(id: "AlternateAppIconDevelop", title: "Develop", image: "AppIconDevelop"),
+        Icon(id: "AlternateAppIconDevelopPremium", title: "Develop Premium", image: "AppIconDevelopPremium"),
+        Icon(id: "AlternateAppIconSport", title: "Sport", image: "AppIconSport")
+    ]
+
+    private var icons: [Icon] = []
+    private var changing = false
+
+    static var currentTitle: String {
+        candidates.first { $0.id == UIApplication.shared.alternateIconName }?.title.localized ?? "Default Icon".localized
+    }
+
+    init() { super.init(style: .insetGrouped) }
+    required init?(coder: NSCoder) { fatalError("Programmatic icon picker") }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        collectionView.setupView(self)
-        
-        if let flowLayout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
-            flowLayout.headerReferenceSize = CGSize(width: UIScreen.main.bounds.width, height: 45)
-            flowLayout.sectionInset = UIEdgeInsets(top: 12, left: 0, bottom: 0, right: 12)
-            flowLayout.sectionHeadersPinToVisibleBounds = true
-            flowLayout.estimatedItemSize = CGSize(
-                width: UIScreen.main.bounds.width - 2,
-                height: 200
-            )
-            flowLayout.invalidateLayout()
-        }
-        
-        collectionView.reloadData()
+        title = "Select App Icon".localized
+        tableView.backgroundColor = ColorLayout.default_background
+        tableView.rowHeight = UITableView.automaticDimension
+        let info = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
+        let declared = info?["CFBundleAlternateIcons"] as? [String: Any] ?? [:]
+        icons = Self.candidates.filter { $0.id.map { declared[$0] != nil } ?? true }
     }
-}
 
-extension IconSelectionViewController: UICollectionViewDelegate, UICollectionViewDataSource {
-    
-    func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath) -> UICollectionReusableView {
-        switch kind {
-        case UICollectionView.elementKindSectionHeader:
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { icons.count }
 
-            let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: TitleSectionHeaderReusableView.className, for: indexPath) as! TitleSectionHeaderReusableView
-            headerView.setupTitle(title: "Select Icon".localized)
-            
-            return headerView
-
-        case UICollectionView.elementKindSectionFooter:
-            return UICollectionReusableView()
-
-        default:
-            fatalError("Unexpected element kind")
-        }
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        UIApplication.shared.supportsAlternateIcons ? nil : "Alternate icons are unavailable on this device.".localized
     }
-    
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        return 4
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "icon") ?? UITableViewCell(style: .default, reuseIdentifier: "icon")
+        let icon = icons[indexPath.row]
+        let selected = UIApplication.shared.alternateIconName == icon.id
+        var config = cell.defaultContentConfiguration()
+        config.text = icon.title.localized
+        config.textProperties.font = .preferredFont(forTextStyle: .body)
+        config.textProperties.numberOfLines = 0
+        config.image = UIImage(named: icon.image) ?? UIImage(systemName: "app")
+        config.imageProperties.maximumSize = CGSize(width: 52, height: 52)
+        config.imageProperties.cornerRadius = 11
+        cell.contentConfiguration = config
+        cell.accessoryType = selected ? .checkmark : .none
+        cell.accessibilityTraits = selected ? [.button, .selected] : .button
+        cell.selectionStyle = UIApplication.shared.supportsAlternateIcons ? .default : .none
+        return cell
     }
-    
-    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        let selectIconCell = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
-        if indexPath.row == 0 {
-            selectIconCell.setup(title: "Default Icon".localized) { [weak self] in
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let icon = icons[indexPath.row]
+        guard UIApplication.shared.supportsAlternateIcons, !changing, UIApplication.shared.alternateIconName != icon.id else { return }
+        changing = true
+        UIApplication.shared.setAlternateIconName(icon.id) { [weak self] error in
+            DispatchQueue.main.async {
                 guard let self = self else { return }
-                UIApplication.shared.setAlternateIconName(nil) { (error) in }
-                self.navigationController?.popViewController(animated: true)
+                self.changing = false
+                self.tableView.reloadData()
+                if let error = error {
+                    let alert = UIAlertController(title: "Could not change icon".localized, message: error.localizedDescription, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK".localized, style: .default))
+                    self.present(alert, animated: true)
+                }
             }
         }
-        else{
-            selectIconCell.setup(title: self.icons[indexPath.row - 1]) { [weak self] in
-                guard let self = self else { return }
-                UIApplication.shared.setAlternateIconName(self.icons[indexPath.row - 1]) { (error) in }
-                self.navigationController?.popViewController(animated: true)
-            }
-        }
-
-        return selectIconCell
     }
 }
-

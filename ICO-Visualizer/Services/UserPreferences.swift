@@ -86,6 +86,7 @@ class UserBookmakrs {
     private var starSnapshot: (raw: String, rows: [Star], names: Set<String?>)?
     
     func saveVideoToBookmark(video: Video){
+        guard let id = video.videoID, !id.isEmpty, videoDataReadable else { return }
         if self.checkVideoBookmarksCointain(video){
             return
         }
@@ -95,9 +96,8 @@ class UserBookmakrs {
     }
     
     func removeVideoBookmark(video: Video){
-        var bookmarks = self.getVideosBookmarks()
-        bookmarks.removeAll(where: { $0.videoID == video.videoID })
-        self.serializeVideosToUserDefaults(bookmarks)
+        guard let id = video.videoID else { return }
+        try? removeVideoBookmarks(ids: [id])
     }
     
     func getVideosBookmarks() -> [Video] {
@@ -115,8 +115,23 @@ class UserBookmakrs {
     }
 
     func checkVideoBookmarksCointain(_ video: Video) -> Bool {
+        guard let id = video.videoID, !id.isEmpty else { return false }
         _ = getVideosBookmarks()
-        return videoSnapshot?.ids.contains(video.videoID) == true
+        return videoSnapshot?.ids.contains(id) == true
+    }
+
+    var videoDataReadable: Bool {
+        _ = getVideosBookmarks()
+        return UserDefaults.standard.object(forKey: "videobookmarks") == nil || videoSnapshot != nil
+    }
+
+    func removeVideoBookmarks(ids: Set<String>) throws {
+        guard videoDataReadable else { throw LibraryStore.StoreError.unavailable }
+        let rows = getVideosBookmarks().filter { $0.videoID.map(ids.contains) != true }
+        let data = try JSONEncoder().encode(rows)
+        UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "videobookmarks")
+        videoSnapshot = nil
+        NotificationCenter.default.post(name: .didUpdateBookmarks, object: nil)
     }
 
     private func serializeVideosToUserDefaults(_ videos: [Video]){
@@ -133,6 +148,7 @@ class UserBookmakrs {
     }
     
     func saveStarToBookmark(star: Star){
+        guard let name = star.starName, !name.isEmpty, starDataReadable else { return }
         if self.checkStarBookmarksCointain(star){
             return
         }
@@ -142,9 +158,8 @@ class UserBookmakrs {
     }
     
     func removeStarBookmark(star: Star){
-        var bookmarks = self.getStarsBookmarks()
-        bookmarks.removeAll(where: { $0.starName == star.starName })
-        self.serializeStarsToUserDefaults(bookmarks)
+        guard let name = star.starName else { return }
+        try? removeStarBookmarks(names: [name])
     }
     
     func getStarsBookmarks() -> [Star] {
@@ -162,8 +177,23 @@ class UserBookmakrs {
     }
 
     func checkStarBookmarksCointain(_ star: Star) -> Bool {
+        guard let name = star.starName, !name.isEmpty else { return false }
         _ = getStarsBookmarks()
-        return starSnapshot?.names.contains(star.starName) == true
+        return starSnapshot?.names.contains(name) == true
+    }
+
+    var starDataReadable: Bool {
+        _ = getStarsBookmarks()
+        return UserDefaults.standard.object(forKey: "starsbookmarks") == nil || starSnapshot != nil
+    }
+
+    func removeStarBookmarks(names: Set<String>) throws {
+        guard starDataReadable else { throw LibraryStore.StoreError.unavailable }
+        let rows = getStarsBookmarks().filter { $0.starName.map(names.contains) != true }
+        let data = try JSONEncoder().encode(rows)
+        UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: "starsbookmarks")
+        starSnapshot = nil
+        NotificationCenter.default.post(name: .didUpdateBookmarks, object: nil)
     }
 
     private func serializeStarsToUserDefaults(_ stars: [Star]){

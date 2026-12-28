@@ -145,6 +145,7 @@ final class ChannelViewController: UIViewController {
     private let statusRow = UIStackView()
     private var collapsedStatusHeight: NSLayoutConstraint?
 
+    private weak var profileHeader: UIStackView?
     private let segmented = UISegmentedControl(items: OwnerSort.allCases.map { $0.title })
     private let spinner = UIActivityIndicatorView(style: .large)
     private let emptyLabel = UILabel()
@@ -224,7 +225,7 @@ final class ChannelViewController: UIViewController {
         // Name + counters
         let name = UILabel()
         name.text = owner.name
-        name.numberOfLines = 2
+        name.numberOfLines = 0
         name.font = .preferredFont(forTextStyle: .title2)
         name.adjustsFontForContentSizeCategory = true
         name.textColor = .white
@@ -233,7 +234,7 @@ final class ChannelViewController: UIViewController {
         caption.font = .preferredFont(forTextStyle: .subheadline)
         caption.adjustsFontForContentSizeCategory = true
         caption.textColor = UIColor.white.withAlphaComponent(0.6)
-        caption.numberOfLines = 2
+        caption.numberOfLines = 0
         caption.isHidden = (caption.text ?? "").isEmpty
         let text = UIStackView(arrangedSubviews: [name, caption])
         text.axis = .vertical
@@ -252,13 +253,16 @@ final class ChannelViewController: UIViewController {
         }, for: .touchUpInside)
         siteButton.setContentHuggingPriority(.required, for: .horizontal)
         siteButton.accessibilityLabel = "Open on Site".localized
+        siteButton.isEnabled = owner.siteURL != nil
         siteButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         siteButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
 
         let header = UIStackView(arrangedSubviews: [avatar, text, siteButton])
-        header.axis = .horizontal
+        let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        header.axis = accessible ? .vertical : .horizontal
         header.spacing = 14
-        header.alignment = .center
+        header.alignment = accessible ? .leading : .center
+        profileHeader = header
         header.translatesAutoresizingMaskIntoConstraints = false
 
         // Sort
@@ -335,6 +339,9 @@ final class ChannelViewController: UIViewController {
         super.traitCollectionDidChange(previousTraitCollection)
         if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
             collectionView.collectionViewLayout.invalidateLayout()
+            let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+            profileHeader?.axis = accessible ? .vertical : .horizontal
+            profileHeader?.alignment = accessible ? .leading : .center
         }
     }
 

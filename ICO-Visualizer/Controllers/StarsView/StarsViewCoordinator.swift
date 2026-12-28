@@ -8,20 +8,27 @@ final class StarsViewCoordinator {
     private var generation = UUID()
     private var query = ""
     private(set) var fromCache = false
+    private(set) var isLoading = false
+
+    func findStar(named name: String) -> Star? {
+        allStars.first { $0.star?.starName?.caseInsensitiveCompare(name) == .orderedSame }?.star
+    }
 
     init(_ delegate: StarsViewControllerDelegate) { self.delegate = delegate }
     deinit { request?.cancel() }
 
     func filterStars(filter: String) {
-        query = filter
+        query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let term = query
         stars = allStars.filter {
-            filter.isEmpty || $0.star?.starName?.localizedCaseInsensitiveContains(filter) == true
+            term.isEmpty || $0.star?.starName?.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil
         }
         delegate?.reloadView()
     }
 
     func loadData() {
         request?.cancel()
+        isLoading = true
         generation = UUID()
         let id = generation
         var cached = false
@@ -40,10 +47,12 @@ final class StarsViewCoordinator {
                         guard let self = self, self.generation == id else { return }
                         self.fromCache = cached
                         self.allStars = sorted
+                        self.isLoading = false
                         self.filterStars(filter: self.query)
                     }
                 }
             case .failure(let error):
+                self.isLoading = false
                 self.delegate?.onError(error: error)
             }
         }

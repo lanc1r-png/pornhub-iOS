@@ -27,22 +27,27 @@ final class TabBarViewController: UITabBarController {
             tabBar.scrollEdgeAppearance = appearance
         }
 
-        let roots: [(BaseViewController, String, String, String)] = [
+        home.tabDelegate = self
+        bookmarks.tabDelegate = self
+        stars.tabDelegate = self
+        reels.tabDelegate = self
+        let roots: [(UIViewController, String, String, String)] = [
             (home, "Home", "house", "house.fill"),
-            (bookmarks, "Bookmarks", "bookmark", "bookmark.fill"),
+            (bookmarks, "Library", "bookmark", "bookmark.fill"),
             (stars, "Pornstars", "person.2", "person.2.fill"),
             (reels, "Reels", "play.rectangle", "play.rectangle.fill")
         ]
         viewControllers = roots.enumerated().map { index, entry in
             let (root, title, symbol, selectedSymbol) = entry
-            root.tabDelegate = self
             root.title = title.localized
             root.edgesForExtendedLayout = []
             let navigation = BaseNavigationController(rootViewController: root)
             navigation.tabBarItem = UITabBarItem(title: title.localized, image: UIImage(systemName: symbol), selectedImage: UIImage(systemName: selectedSymbol))
             if index != 3 {
-                root.navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self, action: #selector(openSettings))
-                root.navigationItem.rightBarButtonItem?.accessibilityLabel = "Settings".localized
+                let settingsItem = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self, action: #selector(openSettings))
+                settingsItem.accessibilityLabel = "Settings".localized
+                root.navigationItem.rightBarButtonItem = settingsItem
+                if root === bookmarks { bookmarks.setSettingsItem(settingsItem) }
             }
             return navigation
         }

@@ -14,6 +14,7 @@ final class PlayerEngine {
     private(set) var state: State = .idle
     var onState: ((State) -> Void)?
     var onOptions: (() -> Void)?
+    var onPlaybackProgress: ((Double, Bool) -> Void)?
 
     private var identifier: String?
     private var request: RequestHandle?
@@ -31,6 +32,7 @@ final class PlayerEngine {
     private var started = false
     private var completed = false
     private var canRecordPosition = false
+    private var actuallyPlayed = false
 
     init() {
         player.automaticallyWaitsToMinimizeStalling = true
@@ -57,7 +59,7 @@ final class PlayerEngine {
     func load(identifier: String, resume: Double? = nil, autoplay: Bool = true) {
         stop()
         self.identifier = identifier
-        pendingPosition = resume ?? PlaybackResumeStore.shared.position(for: identifier) ?? 0
+        pendingPosition = resume ?? (PlaybackPreferences.current.rememberPosition ? PlaybackResumeStore.shared.position(for: identifier) : nil) ?? 0
         wantsPlay = autoplay
         generation += 1
         let token = generation
@@ -67,7 +69,7 @@ final class PlayerEngine {
             guard let self = self, self.generation == token else { return }
             self.request = nil
             self.options = options
-            let saved = UserDefaults.standard.object(forKey: "preferredQuality") as? Int
+            let saved = PlaybackPreferences.current.preferredQuality
             guard let height = PlaybackPolicy.preferredHeight(available: options.map { $0.height }, preference: saved,
                                                               lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled),
                   let option = options.first(where: { $0.height == height }) else {
@@ -85,7 +87,7 @@ final class PlayerEngine {
         if case .failed = state { autoplay = true }
         else { autoplay = (seeking || !started) ? wantsPlay : player.timeControlStatus != .paused }
         savePosition()
-        UserDefaults.standard.set(option.height, forKey: "preferredQuality")
+        PlaybackPreferences.current.preferredQuality = option.height
         replace(with: option, position: position, autoplay: autoplay, switching: true)
     }
 
@@ -114,7 +116,10 @@ final class PlayerEngine {
             self.canRecordPosition = false
             self.wantsPlay = false
             self.cancelTimeout()
-            if let identifier = self.identifier { PlaybackResumeStore.shared.record(identifier: identifier, position: nil) }
+            if PlaybackPreferences.current.rememberPosition, let identifier = self.identifier {
+                PlaybackResumeStore.shared.record(identifier: identifier, position: nil)
+            }
+            if self.actuallyPlayed { self.onPlaybackProgress?(self.resumePosition, true) }
             self.emit(.ended)
         }
         statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self, weak item] _, _ in
@@ -203,6 +208,14 @@ final class PlayerEngine {
         player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
     }
 
+    var momentPosition: Double? {
+        guard started, !seeking, player.currentItem?.status == .readyToPlay else { return nil }
+        let seconds = player.currentTime().seconds
+        guard seconds.isFinite, seconds >= 0 else { return nil }
+        let duration = player.currentItem?.duration.seconds ?? .nan
+        return duration.isFinite && duration > 0 ? min(seconds, max(0, duration - 0.5)) : seconds
+    }
+
     var resumePosition: Double {
         if seeking || !started { return pendingPosition }
         let time = player.currentTime().seconds
@@ -215,7 +228,10 @@ final class PlayerEngine {
         guard time.isFinite, lastSaved.map({ abs($0 - time) >= 1 }) ?? true else { return }
         let duration = player.currentItem?.duration.seconds
         lastSaved = time
-        PlaybackResumeStore.shared.record(identifier: identifier, position: PlaybackPolicy.resumablePosition(time, duration: duration))
+        if PlaybackPreferences.current.rememberPosition {
+            PlaybackResumeStore.shared.record(identifier: identifier, position: PlaybackPolicy.resumablePosition(time, duration: duration))
+        }
+        if actuallyPlayed { onPlaybackProgress?(time, false) }
     }
 
     private func updateControlState() {
@@ -230,6 +246,7 @@ final class PlayerEngine {
         }
         switch player.timeControlStatus {
         case .playing:
+            actuallyPlayed = true
             canRecordPosition = true
             wantsPlay = true
             cancelTimeout()
@@ -309,6 +326,7 @@ final class PlayerEngine {
         started = false
         completed = false
         canRecordPosition = false
+        actuallyPlayed = false
         emit(.idle)
     }
 

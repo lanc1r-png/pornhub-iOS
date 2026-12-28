@@ -248,3 +248,98 @@ do {
     precondition(untouched == corruptBytes)
 }
 print("Reels quality, preload policy and local likes passed")
+
+// Stage 10/11: collections, watch later, moments, opt-in history and preferences.
+let libraryPreferenceName = "ico.library.fixture." + UUID().uuidString
+let libraryDefaults = UserDefaults(suiteName: libraryPreferenceName)!
+defer { libraryDefaults.removePersistentDomain(forName: libraryPreferenceName) }
+let preferences = PlaybackPreferences(defaults: libraryDefaults)
+precondition(!preferences.historyEnabled && preferences.autoplay && preferences.rememberPosition && preferences.pictureInPicture && preferences.reelPreload)
+precondition(preferences.seekInterval == 10 && preferences.preferredQuality == nil)
+preferences.seekInterval = 30
+preferences.preferredQuality = 1080
+preferences.autoplay = false
+preferences.rememberPosition = false
+preferences.reelPreload = false
+preferences.pictureInPicture = false
+let persistedPreferences = PlaybackPreferences(defaults: libraryDefaults)
+precondition(persistedPreferences.seekInterval == 30 && persistedPreferences.preferredQuality == 1080)
+precondition(!persistedPreferences.autoplay && !persistedPreferences.rememberPosition && !persistedPreferences.reelPreload && !persistedPreferences.pictureInPicture)
+preferences.seekInterval = -1
+precondition(preferences.seekInterval == 30)
+preferences.preferredQuality = nil
+precondition(preferences.preferredQuality == nil)
+
+let libraryDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("ico-library-test-" + UUID().uuidString)
+defer { try? FileManager.default.removeItem(at: libraryDirectory) }
+let libraryStore = LibraryStore(directory: libraryDirectory, preferences: preferences)
+let firstVideo = try decoder.decode(Video.self, from: Data(#"{"video_id":"fixture-one","title":"Fixture"}"#.utf8))
+let secondVideo = try decoder.decode(Video.self, from: Data(#"{"video_id":"fixture-two","title":"Another fixture","categories":[{"category":"Trans"}]}"#.utf8))
+try libraryStore.addWatchLater([firstVideo, secondVideo, firstVideo])
+let folderID = try libraryStore.createCollection(name: "  Fixture Collection  ", videos: [firstVideo])
+try libraryStore.add([firstVideo, secondVideo], to: folderID)
+try libraryStore.addMoment(video: firstVideo, seconds: 45)
+try libraryStore.addMoment(video: firstVideo, seconds: 45.4)
+do {
+    try libraryStore.createCollection(name: "fixture collection")
+    fatalError("Duplicate collection name accepted")
+} catch LibraryStore.StoreError.duplicateName {}
+try libraryStore.renameCollection(folderID, name: "Renamed")
+let reopenedLibrary = LibraryStore(directory: libraryDirectory, preferences: preferences)
+let libraryState = try reopenedLibrary.snapshot()
+precondition(libraryState.watchLater.count == 2 && libraryState.collections.count == 1)
+precondition(libraryState.collections.first?.name == "Renamed" && libraryState.collections.first?.videos.count == 2)
+precondition(libraryState.moments.count == 1 && libraryState.moments.first?.seconds == 45)
+precondition(libraryState.watchLater.filter { !both.hides($0) }.count == 1)
+try reopenedLibrary.remove(["fixture-one"], from: folderID)
+try reopenedLibrary.deleteCollection(folderID)
+let afterFolderDelete = try reopenedLibrary.snapshot()
+precondition(afterFolderDelete.collections.isEmpty && afterFolderDelete.watchLater.count == 2 && afterFolderDelete.moments.count == 1)
+try reopenedLibrary.removeWatchLater(["fixture-one"])
+let afterWatchDelete = try reopenedLibrary.snapshot()
+precondition(afterWatchDelete.watchLater.count == 1 && afterWatchDelete.moments.count == 1)
+try reopenedLibrary.removeMoments(Set(afterWatchDelete.moments.map { $0.id }))
+let afterMomentDelete = try reopenedLibrary.snapshot()
+precondition(afterMomentDelete.moments.isEmpty && afterMomentDelete.watchLater.count == 1)
+
+let historyDate = Date()
+reopenedLibrary.recordHistory(video: firstVideo, position: 15, completed: false, now: historyDate)
+let disabledHistory = try reopenedLibrary.historySnapshot(now: historyDate)
+precondition(disabledHistory.isEmpty)
+preferences.historyEnabled = true
+reopenedLibrary.recordHistory(video: firstVideo, position: 1, completed: false, now: historyDate)
+let briefHistory = try reopenedLibrary.historySnapshot(now: historyDate)
+precondition(briefHistory.isEmpty)
+reopenedLibrary.recordHistory(video: firstVideo, position: 18, completed: false, now: historyDate)
+reopenedLibrary.recordHistory(video: secondVideo, position: 23, completed: false, now: historyDate)
+let recorded = try reopenedLibrary.historySnapshot(now: historyDate)
+precondition(recorded.count == 2 && recorded.first?.position == 23)
+precondition(recorded.filter { !both.hides($0.video) }.count == 1)
+reopenedLibrary.recordHistory(video: firstVideo, position: 90, completed: true, now: historyDate)
+let completedHistory = try reopenedLibrary.historySnapshot(now: historyDate)
+precondition(completedHistory.first?.completed == true && completedHistory.first?.position == nil)
+preferences.historyEnabled = false
+reopenedLibrary.recordHistory(video: secondVideo, position: 40, completed: false, now: historyDate)
+let stoppedHistory = try reopenedLibrary.historySnapshot(now: historyDate)
+precondition(stoppedHistory.last?.position == 23)
+try reopenedLibrary.removeHistory(["fixture-one"])
+let afterHistoryRemoval = try reopenedLibrary.historySnapshot(now: historyDate)
+precondition(afterHistoryRemoval.count == 1)
+let expiredHistory = try reopenedLibrary.historySnapshot(now: historyDate.addingTimeInterval(31 * 86400))
+precondition(expiredHistory.isEmpty)
+try reopenedLibrary.clearHistory()
+let afterHistoryClear = try reopenedLibrary.snapshot()
+precondition(afterHistoryClear.watchLater.count == 1)
+
+// Corrupt saved data must never be treated as an empty collection and overwritten.
+let savedFile = libraryDirectory.appendingPathComponent("saved.json")
+let brokenLibraryBytes = Data("invalid saved fixture".utf8)
+try brokenLibraryBytes.write(to: savedFile)
+do {
+    try LibraryStore(directory: libraryDirectory, preferences: preferences).addWatchLater([firstVideo])
+    fatalError("Unreadable library data was overwritten")
+} catch {
+    let untouched = try Data(contentsOf: savedFile)
+    precondition(untouched == brokenLibraryBytes)
+}
+print("Library persistence, independent deletion, history privacy and playback preferences passed")

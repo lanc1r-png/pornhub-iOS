@@ -90,7 +90,7 @@ final class ReelsPlaybackController {
     private var wantsPlayback: Bool { !suspended && !manuallyPaused && !holding && !scrubbing && !failed }
     private var canPreload: Bool {
         let thermal = ProcessInfo.processInfo.thermalState
-        return ReelPlaybackPolicy.canPreload(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+        return PlaybackPreferences.current.reelPreload && ReelPlaybackPolicy.canPreload(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
                                              thermallyConstrained: thermal == .serious || thermal == .critical,
                                              memoryRestricted: memoryRestricted)
     }

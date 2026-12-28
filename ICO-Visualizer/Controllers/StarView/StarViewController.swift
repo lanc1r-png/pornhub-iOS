@@ -1,449 +1,480 @@
-//
-//  StarViewController.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 04/11/21.
-//  Copyright © 2021 Anonymous. All rights reserved.
-//
-
 import UIKit
-import ImageViewer_swift
+import SDWebImage
+import SafariServices
 
+private final class ProfilePhotoCell: UICollectionViewCell {
+    static let reuseID = "ProfilePhotoCell"
+    private let image = UIImageView()
 
-class StarViewController: BaseViewController {
-    
-    public enum ContentType {
-        case videos
-        case images
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        image.translatesAutoresizingMaskIntoConstraints = false
+        image.contentMode = .scaleAspectFill
+        image.clipsToBounds = true
+        image.layer.cornerRadius = 12
+        image.backgroundColor = DesignTokens.placeholder
+        contentView.addSubview(image)
+        NSLayoutConstraint.activate([
+            image.topAnchor.constraint(equalTo: contentView.topAnchor),
+            image.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            image.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            image.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
+        ])
+        isAccessibilityElement = true
+        accessibilityTraits = .button
     }
-    
-    private var coordinator: StarViewCoordinator!
-    
-    public var star: Star!
-    
-    private var defaultImageWidht: CGFloat = UIScreen.main.bounds.width / 2.5
-    private var minImageWidht: CGFloat = {
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            return (UIScreen.main.bounds.width / 5)
+
+    required init?(coder: NSCoder) { fatalError("Programmatic photo") }
+
+    func configure(_ url: String, index: Int) {
+        image.sd_cancelCurrentImageLoad()
+        image.image = nil
+        if let source = ReelPlaybackPolicy.validURL(url) {
+            image.sd_setImage(with: source, placeholderImage: nil, options: [.scaleDownLargeImages], completed: nil)
         }
-        return (UIScreen.main.bounds.width / 2.5) - 70
-    }()
-    
-    private var imageWidhtConstraint: NSLayoutConstraint?
-    
-    public var videosCompleted: Bool = false
-    
-    let photosCollectionView: UICollectionView = {
-        let layout = UICollectionViewFlowLayout()
-        layout.minimumLineSpacing =  8
-        layout.minimumInteritemSpacing =  4
-        layout.sectionInset = UIEdgeInsets(top: 0, left: 0, bottom: 15, right: 0)
-        layout.headerReferenceSize = CGSize(width: UIScreen.main.bounds.width, height: 85)
-        layout.estimatedItemSize = CGSize(width: 1, height: 1)
-        let cView = UICollectionView(frame: .zero, collectionViewLayout: layout)
-        cView.translatesAutoresizingMaskIntoConstraints = false
-        return cView
-    }()
-    
-    let bookmarkButton: UIButton = {
-        let button = UIButton()
-        button.setImage(UIImage(named: "bookmark_icon"), for: .normal)
-        button.setTitle("", for: .normal)
-        button.tintColor = ColorLayout.default_grey
-        button.translatesAutoresizingMaskIntoConstraints = false
-        return button
-    }()
-    
-    let headerView: UIView = {
-        let hView = UIView()
-        hView.translatesAutoresizingMaskIntoConstraints = false
-        hView.backgroundColor = ColorLayout.default_tab_background
-        hView.setShadowAndCorner(cornerRadius: 8)
-        return hView
-    }()
-    
-    let starNameLabel: UILabel = {
-        let label = UILabel()
-        label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = UIFont(name: "HelveticaNeue-Bold", size: 24)
-        label.textAlignment = .center
-        label.numberOfLines = 0
-        label.textColor = ColorLayout.default_text
-        return label
-    }()
-    
-    let starImage: UIImageView = {
-        let imageView = UIImageView()
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        return imageView
-    }()
-    
-    let openLinkButton: UIButton = {
-        let button = UIButton()
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.setTitle("", for: .normal)
-        button.setImage(UIImage(named: "external_icon"), for: .normal)
-        button.tintColor = ColorLayout.default_orange
-        return button
-    }()
-    
-    let closeButton: UIButton = {
-        let button = UIButton()
-        button.setTitle("", for: .normal)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.setImage(UIImage(named: "back_icon"), for: .normal)
-        button.tintColor = ColorLayout.default_orange
-        return button
-    }()
-    
-    private var loadingData: Bool = false
-    private var loadingImagesData: Bool = false
-    private var stareImageLoaded: UIImage?
-    private var contentType: ContentType = .videos
-    private var lastVideoError: String?
-    private var lastImagesError: String?
-    
+        accessibilityLabel = String(format: "Photo %d".localized, index + 1)
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        image.sd_cancelCurrentImageLoad()
+        image.image = nil
+    }
+}
+
+/// One full-size photo at a time; the gallery never builds gesture recognizers
+/// or preloads an entire album for every reusable thumbnail.
+private final class ProfileGalleryController: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+    private let urls: [String]
+    private var index: Int
+    private let scroll = UIScrollView()
+    private let image = UIImageView()
+    private let spinner = UIActivityIndicatorView(style: .large)
+    private let retry = UIButton(type: .system)
+    private var generation = UUID()
+    private lazy var previous = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: self, action: #selector(previousPhoto))
+    private lazy var next = UIBarButtonItem(image: UIImage(systemName: "chevron.right"), style: .plain, target: self, action: #selector(nextPhoto))
+
+    init(urls: [String], index: Int) {
+        self.urls = urls
+        self.index = min(max(0, index), max(0, urls.count - 1))
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Programmatic gallery") }
+
     override func viewDidLoad() {
-        coordinator = StarViewCoordinator(self)
-        self.setupView()
-        
-        if let imageUrl = self.coordinator.star.starThumb, let starURL = URL(string: imageUrl) {
-            self.starImage.sd_setImage(with: starURL, completed: {image,_,_,_ in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    self.starImage.setShadowAndCorner(cornerRadius: self.starImage.frame.width / 2)
-                    self.starImage.isUserInteractionEnabled = true
-                    self.stareImageLoaded = image
-                    self.starImage.setupImageViewer(options: [.theme(.dark), .closeIcon(UIImage(named: "close_icon") ?? UIImage())])
-                }
-                
-            })
-            self.starNameLabel.text = self.coordinator.star.starName
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
+        navigationItem.rightBarButtonItems = [next, previous]
+        previous.accessibilityLabel = "Previous photo".localized
+        next.accessibilityLabel = "Next photo".localized
+
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.minimumZoomScale = 1
+        scroll.maximumZoomScale = 4
+        scroll.delegate = self
+        scroll.showsVerticalScrollIndicator = false
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        image.translatesAutoresizingMaskIntoConstraints = false
+        image.contentMode = .scaleAspectFit
+        image.isAccessibilityElement = true
+        scroll.addSubview(image)
+        view.addSubview(scroll)
+        spinner.color = .white
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        spinner.hidesWhenStopped = true
+        view.addSubview(spinner)
+        retry.setTitle("Retry loading".localized, for: .normal)
+        retry.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        retry.titleLabel?.adjustsFontForContentSizeCategory = true
+        retry.addTarget(self, action: #selector(loadPhoto), for: .touchUpInside)
+        retry.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(retry)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            image.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            image.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            image.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            image.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            image.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            image.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
+            spinner.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            retry.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            retry.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        ])
+        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+            swipe.direction = direction
+            swipe.delegate = self
+            scroll.addGestureRecognizer(swipe)
         }
-        self.loadingData = true
-        self.loadingImagesData = true
-        collectionView.bottomRefreshControl?.beginRefreshing()
-        photosCollectionView.bottomRefreshControl?.beginRefreshing()
-        self.refreshBookmarkAspect()
         NotificationCenter.default.addObserver(self, selector: #selector(filtersChanged), name: .contentFilterChanged, object: nil)
-        self.coordinator.loadImages()
-        self.coordinator.loadVideos()
-    }
-    
-    @objc private func filtersChanged() {
-        loadingData = true
-        coordinator.reloadVideos()
-        collectionView.reloadData()
+        loadPhoto()
     }
 
-    func setupView(){
-        self.view.addSubview(self.headerView)
-        headerView.topAnchor.constraint(equalTo: self.view.topAnchor).isActive = true
-        headerView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor).isActive = true
-        headerView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor).isActive = true
-        
-        self.headerView.addSubview(starNameLabel)
-        starNameLabel.topAnchor.constraint(equalTo: self.headerView.topAnchor, constant: 16).isActive = true
-        starNameLabel.leadingAnchor.constraint(equalTo: self.headerView.leadingAnchor, constant: 30).isActive = true
-        starNameLabel.trailingAnchor.constraint(equalTo: self.headerView.trailingAnchor, constant: -30).isActive = true
-        
-        self.headerView.addSubview(starImage)
-        starImage.topAnchor.constraint(equalTo: starNameLabel.bottomAnchor, constant: 16).isActive = true
-        starImage.centerXAnchor.constraint(equalTo: self.headerView.centerXAnchor).isActive = true
-        self.imageWidhtConstraint = starImage.widthAnchor.constraint(equalToConstant: defaultImageWidht)
-        self.imageWidhtConstraint?.isActive = true
-        starImage.heightAnchor.constraint(equalTo: starImage.widthAnchor, multiplier: 1).isActive = true
-        starImage.bottomAnchor.constraint(equalTo: self.headerView.bottomAnchor, constant: 30).isActive = true
-        starImage.contentMode = .scaleAspectFill
-        starImage.clipsToBounds = true
-        
-        self.headerView.addSubview(openLinkButton)
-        openLinkButton.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        openLinkButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
-        openLinkButton.bottomAnchor.constraint(equalTo: self.headerView.bottomAnchor, constant: -16).isActive = true
-        openLinkButton.trailingAnchor.constraint(equalTo: self.headerView.trailingAnchor, constant: -16).isActive = true
-        openLinkButton.addTarget(self, action: #selector(onOpenTap(_:)), for: .touchUpInside)
-        
-        self.headerView.addSubview(bookmarkButton)
-        bookmarkButton.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        bookmarkButton.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        bookmarkButton.bottomAnchor.constraint(equalTo: self.headerView.bottomAnchor, constant: -16).isActive = true
-        bookmarkButton.leadingAnchor.constraint(equalTo: self.headerView.leadingAnchor, constant: 16).isActive = true
-        bookmarkButton.addTarget(self, action: #selector(onBookmarkTap(_:)), for: .touchUpInside)
-        
-        // Back navigation is provided by the system navigation bar.
-        
-        let layout: UICollectionViewFlowLayout = UICollectionViewFlowLayout()
-        layout.minimumLineSpacing =  8
-        layout.minimumInteritemSpacing =  4
-        layout.sectionInset = UIEdgeInsets(top: 0, left: 0, bottom: 15, right: 0)
-        layout.headerReferenceSize = CGSize(width: UIScreen.main.bounds.width, height: 85)
-        layout.estimatedItemSize = CGSize(width: 1, height: 1)
-        
-        collectionView = UICollectionView(frame: self.view.frame, collectionViewLayout: layout)
-        self.view.addSubview(collectionView)
-        collectionView.translatesAutoresizingMaskIntoConstraints = false
-        collectionView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor, constant: 0).isActive = true
-        collectionView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: 0).isActive = true
-        collectionView.topAnchor.constraint(equalTo: self.headerView.bottomAnchor, constant: 0).isActive = true
-        collectionView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor, constant: 0).isActive = true
-        collectionView.backgroundColor = .clear
-        self.view.backgroundColor = ColorLayout.default_background
-        
-        collectionView.setupView(self)
-        
-        self.view.addSubview(self.photosCollectionView)
-        photosCollectionView.translatesAutoresizingMaskIntoConstraints = false
-        photosCollectionView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor, constant: 0).isActive = true
-        photosCollectionView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: 0).isActive = true
-        photosCollectionView.topAnchor.constraint(equalTo: self.headerView.bottomAnchor, constant: 0).isActive = true
-        photosCollectionView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor, constant: 0).isActive = true
-        photosCollectionView.backgroundColor = .clear
-        
-        photosCollectionView.setupView(self)
-        photosCollectionView.isHidden = true
-        
-        self.view.bringSubviewToFront(headerView)
-        
-        let bottomRefreshController = UIRefreshControl()
-        bottomRefreshController.tintColor = .white
-        collectionView.bottomRefreshControl = bottomRefreshController
-        collectionView.bottomRefreshControl?.beginRefreshing()
-        
-        let imagesBottomRefresh = UIRefreshControl()
-        imagesBottomRefresh.tintColor = .white
-        photosCollectionView.bottomRefreshControl = imagesBottomRefresh
-        photosCollectionView.bottomRefreshControl?.beginRefreshing()
-        
-        collectionView.backgroundColor = .clear
-        self.view.addSubview(self.errorTextLabel)
-        errorTextLabel.leadingAnchor.constraint(equalTo: self.view.leadingAnchor, constant: 20).isActive = true
-        errorTextLabel.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: -20).isActive = true
-        errorTextLabel.centerYAnchor.constraint(equalTo: self.collectionView.centerYAnchor).isActive = true
-        NotificationCenter.default.addObserver(self, selector: #selector(onDidUpdateBookmarks(_:)), name: .didUpdateBookmarks, object: nil)
-        self.refreshCollection()
+    @objc private func loadPhoto() {
+        guard urls.indices.contains(index), let url = ReelPlaybackPolicy.validURL(urls[index]) else { return }
+        image.sd_cancelCurrentImageLoad()
+        scroll.setZoomScale(1, animated: false)
+        image.image = nil
+        generation = UUID()
+        let id = generation
+        retry.isHidden = true
+        spinner.startAnimating()
+        title = "\(index + 1) / \(urls.count)"
+        image.accessibilityLabel = String(format: "Photo %d".localized, index + 1)
+        previous.isEnabled = index > 0
+        next.isEnabled = index + 1 < urls.count
+        // Render the URL actually provided by the source, without additional resizing.
+        image.sd_setImage(with: url, placeholderImage: nil, options: [.retryFailed, .avoidAutoSetImage], completed: { [weak self] value, _, _, _ in
+            guard let self = self, self.generation == id else { return }
+            self.spinner.stopAnimating()
+            self.image.image = value
+            self.retry.isHidden = value != nil
+        })
     }
-    
-    private func refreshCollection(){
-        self.collectionView.isHidden = !(self.contentType == ContentType.videos)
-        self.photosCollectionView.isHidden = !(self.contentType == ContentType.images)
-        if self.photosCollectionView.isHidden == false  {
-            if let imageError = self.lastImagesError, self.coordinator.images.count == 0 {
-                self.errorTextLabel.isHidden = false
-                self.errorTextLabel.text = imageError
-            }
-            else{
-                self.errorTextLabel.isHidden = true
-            }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { scroll.zoomScale <= 1.01 }
+    @objc private func previousPhoto() { guard index > 0 else { return }; index -= 1; loadPhoto() }
+    @objc private func nextPhoto() { guard index + 1 < urls.count else { return }; index += 1; loadPhoto() }
+    @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
+        if gesture.direction == .left { nextPhoto() } else { previousPhoto() }
+    }
+    @objc private func close() { dismiss(animated: true) }
+    @objc private func filtersChanged() { image.sd_cancelCurrentImageLoad(); dismiss(animated: false) }
+    deinit { image.sd_cancelCurrentImageLoad(); NotificationCenter.default.removeObserver(self) }
+}
+
+final class StarViewController: BaseViewController {
+    var star: Star!
+    var videosCompleted = false
+    private var coordinator: StarViewCoordinator!
+    private let avatar = UIImageView()
+    private let label = UILabel()
+    private let count = UILabel()
+    private let header = UIStackView()
+    private let segmented = UISegmentedControl(items: ["Videos".localized, "Photos".localized])
+    private let statusLabel = UILabel()
+    private let retry = UIButton(type: .system)
+    private let status = UIStackView()
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private var videoLoading = false
+    private var photoLoading = false
+    private var videoError: String?
+    private var photoError: String?
+    private var photosRequested = false
+    private var previousWidth: CGFloat = 0
+
+    private var showingPhotos: Bool { segmented.selectedSegmentIndex == 1 }
+    private var videos: [Video] { coordinator.star.starVideos ?? [] }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        coordinator = StarViewCoordinator(self)
+        title = star.starName ?? "Pornstars".localized
+        collectionView.register(HomeVideoCardCell.self, forCellWithReuseIdentifier: HomeVideoCardCell.reuseIdentifier)
+        collectionView.register(ProfilePhotoCell.self, forCellWithReuseIdentifier: ProfilePhotoCell.reuseID)
+        collectionView.delegate = self
+        collectionView.dataSource = self
+        collectionView.alwaysBounceVertical = true
+        if let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
+            layout.estimatedItemSize = .zero
+            layout.sectionInset = UIEdgeInsets(top: 8, left: 12, bottom: 12, right: 12)
+            layout.minimumLineSpacing = 10
+            layout.minimumInteritemSpacing = 8
         }
-       
-        if self.collectionView.isHidden == false {
-            if let videoError = self.lastVideoError{
-                self.errorTextLabel.isHidden = false
-                self.errorTextLabel.text = videoError
-            }
-            else{
-                self.errorTextLabel.isHidden = true
-            }
+        buildHeader()
+        let refresh = UIRefreshControl()
+        refresh.addTarget(self, action: #selector(refreshCurrent), for: .valueChanged)
+        collectionView.refreshControl = refresh
+        NotificationCenter.default.addObserver(self, selector: #selector(filtersChanged), name: .contentFilterChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(bookmarksChanged), name: .didUpdateBookmarks, object: nil)
+        updateBookmark()
+        loadCurrent()
+    }
+
+    private func buildHeader() {
+        avatar.translatesAutoresizingMaskIntoConstraints = false
+        avatar.contentMode = .scaleAspectFill
+        avatar.clipsToBounds = true
+        avatar.layer.cornerRadius = 38
+        avatar.backgroundColor = DesignTokens.placeholder
+        avatar.tintColor = .secondaryLabel
+        avatar.image = UIImage(systemName: "person.crop.circle")
+        if let url = ReelPlaybackPolicy.validURL(star.starThumb) {
+            avatar.sd_setImage(with: url, placeholderImage: avatar.image, options: [.scaleDownLargeImages], completed: nil)
+            avatar.isUserInteractionEnabled = true
+            avatar.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(openAvatar)))
+            avatar.isAccessibilityElement = true
+            avatar.accessibilityLabel = "Profile photo".localized
+            avatar.accessibilityTraits = [.image, .button]
+            avatar.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Open photo".localized, target: self, selector: #selector(accessibilityOpenAvatar))]
         }
-        
+        label.font = .preferredFont(forTextStyle: .title2)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = .label
+        label.numberOfLines = 0
+        label.text = star.starName
+        label.accessibilityTraits.insert(.header)
+        count.font = .preferredFont(forTextStyle: .subheadline)
+        count.adjustsFontForContentSizeCategory = true
+        count.textColor = .secondaryLabel
+        count.numberOfLines = 0
+        count.text = star.videosCountAll.map { $0 + " " + "Videos".localized }
+        count.isHidden = count.text == nil
+        let details = UIStackView(arrangedSubviews: [label, count])
+        details.axis = .vertical
+        details.spacing = 4
+        header.addArrangedSubview(avatar)
+        header.addArrangedSubview(details)
+        header.spacing = 12
+        header.alignment = .center
+        NSLayoutConstraint.activate([
+            avatar.widthAnchor.constraint(equalToConstant: 76),
+            avatar.heightAnchor.constraint(equalToConstant: 76)
+        ])
+
+        segmented.selectedSegmentIndex = 0
+        segmented.addTarget(self, action: #selector(changeMode), for: .valueChanged)
+        segmented.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        statusLabel.font = .preferredFont(forTextStyle: .footnote)
+        statusLabel.adjustsFontForContentSizeCategory = true
+        statusLabel.textColor = .secondaryLabel
+        statusLabel.numberOfLines = 0
+        retry.setTitle("Retry loading".localized, for: .normal)
+        retry.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
+        retry.titleLabel?.adjustsFontForContentSizeCategory = true
+        retry.addTarget(self, action: #selector(retryCurrent), for: .touchUpInside)
+        let height = retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        height.priority = .defaultHigh
+        height.isActive = true
+        spinner.hidesWhenStopped = true
+        status.axis = .vertical
+        status.spacing = 4
+        [statusLabel, retry, spinner].forEach { status.addArrangedSubview($0) }
+        status.isHidden = true
+        let controls = UIStackView(arrangedSubviews: [header, segmented, status])
+        controls.axis = .vertical
+        controls.spacing = 10
+        controls.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(controls)
+        collectionTopConstraint?.isActive = false
+        NSLayoutConstraint.activate([
+            controls.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            controls.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            controls.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            collectionView.topAnchor.constraint(equalTo: controls.bottomAnchor, constant: 4)
+        ])
+        updateHeaderAxis()
     }
-    
-    @objc func onOpenTap(_ button: UIButton) {
-        if let starUrl = self.coordinator.star.starURL {
-            let vc = WebViewController()
-            vc.url = starUrl
-            vc.titleText = String(format: "%@ Web Page".localized, self.coordinator.star.starName ?? "")
-            self.present(vc, animated: true)
+
+    private func updateHeaderAxis() {
+        let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        header.axis = accessible ? .vertical : .horizontal
+        header.alignment = accessible ? .leading : .center
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if isViewLoaded, previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            updateHeaderAxis()
+            collectionView.collectionViewLayout.invalidateLayout()
         }
     }
-    
-    @objc func onDidUpdateBookmarks(_ notification: Notification)
-    {
-        DispatchQueue.main.async {
-            self.collectionView.reloadData()
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if abs(collectionView.bounds.width - previousWidth) > 1 {
+            previousWidth = collectionView.bounds.width
+            collectionView.collectionViewLayout.invalidateLayout()
         }
     }
-    
-    @objc func onBookmarkTap(_ button: UIButton) {
-        if UserBookmakrs.shared.checkStarBookmarksCointain(self.star){
-            UserBookmakrs.shared.removeStarBookmark(star: self.star)
+
+    private func updateBookmark() {
+        let saved = UserBookmakrs.shared.checkStarBookmarksCointain(star)
+        let bookmark = UIBarButtonItem(image: UIImage(systemName: saved ? "bookmark.fill" : "bookmark"), style: .plain, target: self, action: #selector(toggleBookmark))
+        bookmark.accessibilityLabel = "Bookmark".localized
+        bookmark.accessibilityValue = saved ? "Saved".localized : nil
+        let website = UIBarButtonItem(image: UIImage(systemName: "safari"), style: .plain, target: self, action: #selector(openSite))
+        website.accessibilityLabel = "Open on Site".localized
+        website.isEnabled = ReelPlaybackPolicy.validURL(star.starURL) != nil
+        navigationItem.rightBarButtonItems = [bookmark, website]
+    }
+
+    @objc private func toggleBookmark() {
+        if UserBookmakrs.shared.checkStarBookmarksCointain(star) { UserBookmakrs.shared.removeStarBookmark(star: star) }
+        else { UserBookmakrs.shared.saveStarToBookmark(star: star) }
+        updateBookmark()
+    }
+
+    @objc private func bookmarksChanged() {
+        updateBookmark()
+        if !showingPhotos { collectionView.reloadData() }
+    }
+
+    @objc private func openSite() {
+        if let url = ReelPlaybackPolicy.validURL(star.starURL) { present(SFSafariViewController(url: url), animated: true) }
+    }
+
+    @objc private func openAvatar() {
+        if let url = star.starThumb, ReelPlaybackPolicy.validURL(url) != nil { openGallery([url], index: 0) }
+    }
+
+    @objc private func accessibilityOpenAvatar() -> Bool {
+        guard ReelPlaybackPolicy.validURL(star.starThumb) != nil else { return false }
+        openAvatar()
+        return true
+    }
+
+    private func openGallery(_ photos: [String], index: Int) {
+        guard photos.indices.contains(index) else { return }
+        let controller = ProfileGalleryController(urls: photos, index: index)
+        let navigation = UINavigationController(rootViewController: controller)
+        navigation.modalPresentationStyle = .fullScreen
+        navigation.overrideUserInterfaceStyle = .dark
+        present(navigation, animated: true)
+    }
+
+    @objc private func changeMode() {
+        collectionView.reloadData()
+        collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.adjustedContentInset.top), animated: false)
+        if showingPhotos, !photosRequested { loadCurrent() }
+        else { updateStatus() }
+    }
+
+    @objc private func refreshCurrent() {
+        if showingPhotos {
+            photoLoading = true
+            photoError = nil
+            photosRequested = true
+            coordinator.resetImages(load: true)
+        } else {
+            videoLoading = true
+            videoError = nil
+            coordinator.resetVideos(load: true)
         }
-        else{
-            UserBookmakrs.shared.saveStarToBookmark(star: self.star)
+        collectionView.reloadData()
+        updateStatus()
+    }
+
+    @objc private func filtersChanged() {
+        videoError = nil
+        photoError = nil
+        videoLoading = !showingPhotos
+        photoLoading = showingPhotos
+        photosRequested = showingPhotos
+        coordinator.resetVideos(load: !showingPhotos)
+        coordinator.resetImages(load: showingPhotos)
+        collectionView.reloadData()
+        updateStatus()
+    }
+
+    @objc private func retryCurrent() {
+        if showingPhotos { photoError = nil } else { videoError = nil }
+        loadCurrent()
+    }
+
+    private func loadCurrent() {
+        if showingPhotos {
+            guard !photoLoading, !coordinator.imagesEnded else { return }
+            photosRequested = true
+            photoLoading = true
+            coordinator.loadImages()
+        } else {
+            guard !videoLoading, !videosCompleted else { return }
+            videoLoading = true
+            coordinator.loadVideos()
         }
-        refreshBookmarkAspect()
+        updateStatus()
     }
-    
-    @objc func onCloseTap(_ button: UIButton) {
-        self.navigationController?.popViewController(animated: true)
+
+    private func updateStatus() {
+        let loading = showingPhotos ? photoLoading : videoLoading
+        let problem = showingPhotos ? photoError : videoError
+        let empty = showingPhotos ? coordinator.images.isEmpty : videos.isEmpty
+        let ended = showingPhotos ? coordinator.imagesEnded : videosCompleted
+        statusLabel.text = problem ?? (empty && ended ? "No data found".localized : nil)
+        statusLabel.isHidden = statusLabel.text == nil
+        retry.isHidden = problem == nil
+        if loading && empty { spinner.startAnimating() } else { spinner.stopAnimating() }
+        status.isHidden = statusLabel.isHidden && retry.isHidden && !spinner.isAnimating
     }
-    
-    private func refreshBookmarkAspect(){
-        self.bookmarkButton.tintColor = UserBookmakrs.shared.checkStarBookmarksCointain(self.star) ? ColorLayout.default_orange : ColorLayout.default_grey
-    }
-    
+
     deinit {
+        avatar.sd_cancelCurrentImageLoad()
         NotificationCenter.default.removeObserver(self)
     }
 }
-extension StarViewController: UICollectionViewDelegate, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
 
-    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
-        if collectionView == photosCollectionView {
-            (collectionViewLayout as! UICollectionViewFlowLayout).estimatedItemSize = .zero
-            if indexPath.row == 0 {
-                return CGSize(
-                    width: UIScreen.main.bounds.width,
-                    height: 60
-                )
-            }
-            let size = (UIScreen.main.bounds.width / 2) - 2
-            return CGSize(
-                width: size,
-                height: size
-            )
-        }
-        return CGSize(
-            width: UIScreen.main.bounds.width,
-            height: 200
-        )
-    }
-    
-    func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath) -> UICollectionReusableView {
-        switch kind {
-        case UICollectionView.elementKindSectionHeader:
-
-            let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: TitleSectionHeaderReusableView.className, for: indexPath) as! TitleSectionHeaderReusableView
-            let title = "\(self.coordinator.star.starName ?? "") \(collectionView == self.collectionView ? "Videos".localized : "Photos".localized)"
-            headerView.setupTitle(title: title)
-            
-            return headerView
-
-        case UICollectionView.elementKindSectionFooter:
-            return UICollectionReusableView()
-
-        default:
-            fatalError("Unexpected element kind")
-        }
-    }
-    
+extension StarViewController: UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        if collectionView == self.photosCollectionView {
-            return self.coordinator.images.count + 1
-        }
-        return (self.coordinator.star.starVideos?.count ?? 0) + 1
+        showingPhotos ? coordinator.images.count : videos.count
     }
-    
+
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        if indexPath.row == 0 {
-            let navCell = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
-            navCell.setup(title: collectionView == self.collectionView ? "Photos".localized : "Videos".localized) { [weak self] in
-                guard let self = self else { return }
-                if self.contentType == .videos {
-                    self.contentType = .images
-                }
-                else{
-                    self.contentType = .videos
-                }
-                DispatchQueue.main.async {
-                    self.refreshCollection()
-                }
-            }
-            return navCell
+        if showingPhotos {
+            let cell = collectionView.dequeueReusableCell(withReuseIdentifier: ProfilePhotoCell.reuseID, for: indexPath) as! ProfilePhotoCell
+            cell.configure(coordinator.images[indexPath.item], index: indexPath.item)
+            return cell
         }
-        if collectionView == self.photosCollectionView {
-            let imageCell = collectionView.dequeueReusableCell(withReuseIdentifier: ImageCollectionViewCell.className, for: indexPath) as! ImageCollectionViewCell
-            imageCell.setup(imageUrl: self.coordinator.images[indexPath.row - 1])
-            imageCell.imageView.setupImageViewer(urls: self.coordinator.images.compactMap({ URL(string: $0) }), initialIndex: indexPath.row - 1, options: [.theme(.dark), .closeIcon(UIImage(named: "close_icon") ?? UIImage())])
-            return imageCell
-        }
-        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: VideoCollectionViewCell.className, for: indexPath) as! VideoCollectionViewCell
-        if let video = self.coordinator.star.starVideos?[indexPath.row - 1]{
-            cell.setup(video: video)
-        }
-        
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: HomeVideoCardCell.reuseIdentifier, for: indexPath) as! HomeVideoCardCell
+        cell.configure(videos[indexPath.item], compact: false)
         return cell
     }
-    
-    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-        if collectionView == self.photosCollectionView {
-            let lastElement = self.coordinator.images.count
-            if !loadingImagesData && !coordinator.imagesEnded && lastElement > 0 && indexPath.row == lastElement {
-                photosCollectionView.bottomRefreshControl?.beginRefreshing()
-                loadingImagesData = true
-                self.coordinator.loadImages()
-            }
-        }
-        else if let videos = self.coordinator.star.starVideos {
-            let lastElement = videos.count
-            if !loadingData && lastElement > 0 && indexPath.row == lastElement && !videosCompleted {
-                collectionView.bottomRefreshControl?.beginRefreshing()
-                loadingData = true
-                self.coordinator.loadVideos()
-            }
-        }
+
+    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
+        let accessible = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let columns: CGFloat = accessible ? 1 : (collectionView.bounds.width > 700 ? 3 : 2)
+        let width = max(1, floor((collectionView.bounds.width - 24 - (columns - 1) * 8) / columns))
+        return CGSize(width: width, height: showingPhotos ? width : HomeVideoCardCell.height(for: width, compact: false))
     }
-    
+
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        if indexPath.row == 0 {
-            return
+        if showingPhotos {
+            openGallery(coordinator.images, index: indexPath.item)
+        } else if videos.indices.contains(indexPath.item) {
+            VideoDetailViewController.present(from: self, video: videos[indexPath.item], delegate: tabDelegate)
         }
-        if collectionView == self.collectionView, let video = self.coordinator.star.starVideos?[indexPath.row - 1]{
-            VideoPreviewViewController.present(fromView: self, video: video, delegate: self.tabDelegate)
-        }
-
     }
-    
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        self.imageWidhtConstraint?.constant = self.defaultImageWidht - collectionView.contentOffset.y
-        starImage.setShadowAndCorner(cornerRadius: starImage.frame.width / 2)
-        if self.imageWidhtConstraint?.constant ?? 0 < minImageWidht {
-            self.imageWidhtConstraint?.constant = minImageWidht
+
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        let count = showingPhotos ? coordinator.images.count : videos.count
+        if count > 0, indexPath.item >= count - 4, (showingPhotos ? photoError : videoError) == nil {
+            loadCurrent()
         }
     }
 }
 
-extension StarViewController: StarViewControllerDelegate{
-    
-    func reloadView(_ message: String? = nil) {
-        DispatchQueue.main.async {
-            self.loadingData = false
-            self.collectionView.bottomRefreshControl?.endRefreshing()
-            self.starImage.setShadowAndCorner(cornerRadius: self.starImage.frame.width / 2)
-            self.collectionView.reloadData()
-            self.lastVideoError = message
-            if let message = message {
-                self.setupErrorMessage(message: message)
-            }
-            else{
-                self.errorTextLabel.isHidden = true
-            }
-            
+extension StarViewController: StarViewControllerDelegate {
+    func getStar() -> Star { star }
+    func setupErrorMessage(message: String) { reloadView(message) }
+
+    func reloadView(_ message: String?) {
+        videoLoading = false
+        videoError = videosCompleted && videos.isEmpty ? nil : message
+        if !showingPhotos {
+            collectionView.refreshControl?.endRefreshing()
+            collectionView.reloadData()
+            updateStatus()
         }
     }
-    
-    func getStar() -> Star {
-        return self.star
-    }
-    func setupErrorMessage(message: String){
-        if self.contentType == .videos {
-            self.errorTextLabel.isHidden = false
-            self.errorTextLabel.text = message
-        }
-        self.lastVideoError = message
-    }
-    
-    func reloadImages(_ message: String?){
-        DispatchQueue.main.async {
-            self.loadingImagesData = false
-            self.photosCollectionView.reloadData()
-            self.lastImagesError = message
-            self.photosCollectionView.bottomRefreshControl?.endRefreshing()
-            if let message = message, self.contentType == .images && self.coordinator.images.count == 0 {
-                self.errorTextLabel.isHidden = false
-                self.errorTextLabel.text = message
-            }
+
+    func reloadImages(_ message: String?) {
+        photoLoading = false
+        photoError = coordinator.imagesEnded && coordinator.images.isEmpty ? nil : message
+        if showingPhotos {
+            collectionView.refreshControl?.endRefreshing()
+            collectionView.reloadData()
+            updateStatus()
         }
     }
 }
-

@@ -92,6 +92,7 @@ final class ReelsViewController: BaseViewController {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(preferencesChanged), name: .contentFilterChanged, object: nil)
         center.addObserver(self, selector: #selector(preferencesChanged), name: .didChangeReelPreference, object: nil)
+        center.addObserver(self, selector: #selector(reelPlaybackPreferencesChanged), name: .reelPlaybackPreferencesDidChange, object: nil)
         center.addObserver(self, selector: #selector(volumeUp), name: .didPressVolumeUp, object: nil)
         center.addObserver(self, selector: #selector(powerChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
         center.addObserver(self, selector: #selector(powerChanged), name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
@@ -192,6 +193,9 @@ final class ReelsViewController: BaseViewController {
         }
         choices.append(UIAction(title: "Liked reels".localized, image: UIImage(systemName: "heart.fill"),
                                 state: mode == .liked ? .on : .off) { [weak self] _ in self?.showLiked() })
+        choices.append(UIAction(title: "Settings".localized, image: UIImage(systemName: "gearshape")) { [weak self] _ in
+            self?.navigationController?.pushViewController(SettingsViewController(), animated: true)
+        })
         sourceButton.menu = UIMenu(children: choices)
 
         let preferHD = UserPreferences.shared.preferHDReels
@@ -455,7 +459,7 @@ final class ReelsViewController: BaseViewController {
     private func changeQuality(_ preferHD: Bool) {
         guard UserPreferences.shared.preferHDReels != preferHD else { return }
         UserPreferences.shared.preferHDReels = preferHD
-        displayedQuality = nil
+        displayedQuality = playback.quality
         updateMenus()
         // The manager preserves time and manual pause state when only quality changes.
         resumeIfVisible()
@@ -511,6 +515,15 @@ final class ReelsViewController: BaseViewController {
         UserPreferences.shared.isAudioOn = enabled
         playback.setAudio(enabled)
         for case let cell as ReelCollectionViewCell in collectionView.visibleCells { cell.updateAudio(enabled) }
+    }
+
+    @objc private func reelPlaybackPreferencesChanged() {
+        playback.setAudio(UserPreferences.shared.isAudioOn)
+        playback.refreshBudget()
+        for case let cell as ReelCollectionViewCell in collectionView.visibleCells { cell.updateAudio(UserPreferences.shared.isAudioOn) }
+        displayedQuality = playback.quality
+        updateMenus()
+        resumeIfVisible()
     }
 
     @objc private func powerChanged() { playback.refreshBudget() }

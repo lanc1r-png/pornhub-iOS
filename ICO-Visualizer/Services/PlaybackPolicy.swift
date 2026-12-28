@@ -97,9 +97,17 @@ final class PlaybackResumeStore {
         }
     }
 
-    func clear() {
+    func clear(completion: ((Bool) -> Void)? = nil) {
         queue.async {
-            if let directory = self.directory { try? FileManager.default.removeItem(at: directory) }
+            var success = true
+            if let directory = self.directory {
+                do { try FileManager.default.removeItem(at: directory) }
+                catch let error as NSError where error.domain == NSCocoaErrorDomain &&
+                    (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError) {}
+                catch { success = false }
+            }
+            let result = success
+            if let completion = completion { DispatchQueue.main.async { completion(result) } }
         }
     }
 }

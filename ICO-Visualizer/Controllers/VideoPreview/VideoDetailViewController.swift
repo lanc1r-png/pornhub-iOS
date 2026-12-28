@@ -6,9 +6,9 @@ import SafariServices
 /// Coordinates the page and native system player. The engine owns AVPlayer, item
 /// observations, buffering, quality changes and local resume positions.
 final class VideoDetailViewController: UIViewController {
-    static func present(from presenter: UIViewController, video: Video, delegate: TabBarViewControllerDelegate?) {
+    static func present(from presenter: UIViewController, video: Video, delegate: TabBarViewControllerDelegate?, resumeAt: Double? = nil) {
         guard !ContentFilter.current.hides(video), presenter.presentedViewController == nil else { return }
-        let controller = VideoDetailViewController(video: video, delegate: delegate)
+        let controller = VideoDetailViewController(video: video, delegate: delegate, resumeAt: resumeAt)
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
             sheet.detents = [.large()]
@@ -20,6 +20,7 @@ final class VideoDetailViewController: UIViewController {
     }
 
     private var video: Video
+    private let initialResume: Double?
     private weak var tabDelegate: TabBarViewControllerDelegate?
     private let engine = PlayerEngine()
     private var playerController: AVPlayerViewController?
@@ -50,6 +51,7 @@ final class VideoDetailViewController: UIViewController {
     private let actions = UIStackView()
     private let statsStack = UIStackView()
     private let bookmarkButton = UIButton(type: .system)
+    private let libraryButton = UIButton(type: .system)
     private let ownerStack = UIStackView()
     private var currentOwner: VideoOwner?
     private let segmented = UISegmentedControl(items: ["Details".localized, "Related".localized])
@@ -65,8 +67,9 @@ final class VideoDetailViewController: UIViewController {
     private var relatedCached = false
     private var previousGridWidth: CGFloat = 0
 
-    init(video: Video, delegate: TabBarViewControllerDelegate?) {
+    init(video: Video, delegate: TabBarViewControllerDelegate?, resumeAt: Double? = nil) {
         self.video = video
+        self.initialResume = resumeAt
         self.tabDelegate = delegate
         super.init(nibName: nil, bundle: nil)
     }
@@ -79,6 +82,10 @@ final class VideoDetailViewController: UIViewController {
         buildLayout()
         engine.onState = { [weak self] state in self?.renderPlayer(state) }
         engine.onOptions = { [weak self] in self?.refreshQualityMenu() }
+        engine.onPlaybackProgress = { [weak self] seconds, completed in
+            guard let self = self, !ContentFilter.current.hides(self.video) else { return }
+            LibraryStore.shared.recordHistory(video: self.video, position: seconds, completed: completed)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(enteredBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(filtersChanged), name: .contentFilterChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(bookmarksChanged), name: .didUpdateBookmarks, object: nil)
@@ -90,7 +97,7 @@ final class VideoDetailViewController: UIViewController {
         presentationController?.delegate = self
         guard !appeared else { return }
         appeared = true
-        loadPlayer()
+        loadPlayer(resume: initialResume)
         loadOwner()
     }
 
@@ -189,9 +196,10 @@ final class VideoDetailViewController: UIViewController {
         ])
         content.addArrangedSubview(playerContainer)
 
-        configureButton(backButton, title: nil, symbol: "gobackward.10", action: #selector(skipBack), accessibility: "Back 10 seconds".localized)
+        let interval = PlaybackPreferences.current.seekInterval
+        configureButton(backButton, title: nil, symbol: "gobackward.\(interval)", action: #selector(skipBack), accessibility: String(format: "Back %d seconds".localized, interval))
         configureButton(playButton, title: nil, symbol: "play.fill", action: #selector(togglePlayback), accessibility: "Play".localized)
-        configureButton(forwardButton, title: nil, symbol: "goforward.10", action: #selector(skipForward), accessibility: "Forward 10 seconds".localized)
+        configureButton(forwardButton, title: nil, symbol: "goforward.\(interval)", action: #selector(skipForward), accessibility: String(format: "Forward %d seconds".localized, interval))
         configureButton(qualityButton, title: "Quality".localized, symbol: "chevron.down", action: nil, accessibility: "Quality".localized)
         qualityButton.showsMenuAsPrimaryAction = true
         playbackControls.axis = .horizontal
@@ -233,6 +241,8 @@ final class VideoDetailViewController: UIViewController {
         configureButton(site, title: "Open on Site".localized, symbol: "safari", action: #selector(onOpenSite))
         [bookmarkButton, share, site].forEach { actions.addArrangedSubview($0) }
         content.addArrangedSubview(actions)
+        configureButton(libraryButton, title: "Add to library".localized, symbol: "folder.badge.plus", action: #selector(openLibraryActions))
+        content.addArrangedSubview(libraryButton)
 
         statsStack.axis = .horizontal
         statsStack.spacing = 8
@@ -297,7 +307,7 @@ final class VideoDetailViewController: UIViewController {
         let controller = AVPlayerViewController()
         controller.player = engine.player
         controller.delegate = self
-        controller.allowsPictureInPicturePlayback = true
+        controller.allowsPictureInPicturePlayback = PlaybackPreferences.current.pictureInPicture
         // Explicit PiP via AVKit controls only; no automatic playback on the home screen.
         controller.canStartPictureInPictureAutomaticallyFromInline = false
         controller.view.backgroundColor = .black
@@ -333,7 +343,7 @@ final class VideoDetailViewController: UIViewController {
         removeWebPlayer()
         showingWeb = false
         installNativeController()
-        engine.load(identifier: id, resume: resume, autoplay: UIApplication.shared.applicationState == .active)
+        engine.load(identifier: id, resume: resume, autoplay: PlaybackPreferences.current.autoplay && UIApplication.shared.applicationState == .active)
     }
 
     private func renderPlayer(_ state: PlayerEngine.State) {
@@ -391,8 +401,8 @@ final class VideoDetailViewController: UIViewController {
     }
 
     @objc private func togglePlayback() { engine.togglePlayback() }
-    @objc private func skipBack() { engine.seek(by: -10) }
-    @objc private func skipForward() { engine.seek(by: 10) }
+    @objc private func skipBack() { engine.seek(by: -Double(PlaybackPreferences.current.seekInterval)) }
+    @objc private func skipForward() { engine.seek(by: Double(PlaybackPreferences.current.seekInterval)) }
     @objc private func retryNative() { loadPlayer(resume: showingWeb ? nil : engine.resumePosition) }
     @objc private func onWebPlayer() { startWebPlayer() }
 
@@ -747,6 +757,39 @@ final class VideoDetailViewController: UIViewController {
             UserBookmakrs.shared.saveVideoToBookmark(video: video)
         }
         refreshBookmark()
+    }
+
+    @objc private func openLibraryActions() {
+        guard LibraryStore.videoID(video) != nil, !ContentFilter.current.hides(video), !pictureInPicture else { return }
+        let current = video
+        let position = showingWeb ? nil : engine.momentPosition
+        let dialog = UIAlertController(title: "Add to library".localized, message: nil, preferredStyle: .alert)
+        let isLater = (try? LibraryStore.shared.snapshot().watchLater.contains(where: { $0.videoID == current.videoID })) == true
+        dialog.addAction(UIAlertAction(title: (isLater ? "Remove from watch later" : "Watch later").localized, style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            do {
+                if isLater, let id = current.videoID { try LibraryStore.shared.removeWatchLater([id]) }
+                else { try LibraryStore.shared.addWatchLater([current]) }
+                LibraryUI.feedback((isLater ? "Removed" : "Saved").localized, on: self)
+            } catch { LibraryUI.report(error, on: self) }
+        })
+        dialog.addAction(UIAlertAction(title: "Add to collection".localized, style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            LibraryUI.chooseCollection(on: self, videos: [current]) { [weak self] in
+                if let self = self { LibraryUI.feedback("Saved".localized, on: self) }
+            }
+        })
+        let saveMoment = UIAlertAction(title: position.map { "Save moment".localized + " · " + LibraryUI.duration($0) } ?? "Save moment".localized, style: .default) { [weak self] _ in
+            guard let self = self, let seconds = position else { return }
+            do {
+                try LibraryStore.shared.addMoment(video: current, seconds: seconds)
+                LibraryUI.feedback("Saved".localized, on: self)
+            } catch { LibraryUI.report(error, on: self) }
+        }
+        saveMoment.isEnabled = position != nil
+        dialog.addAction(saveMoment)
+        dialog.addAction(UIAlertAction(title: "Cancel".localized, style: .cancel))
+        present(dialog, animated: true)
     }
 
     private var siteURL: URL? {

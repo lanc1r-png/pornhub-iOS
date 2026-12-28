@@ -18,12 +18,21 @@ final class StarViewCoordinator {
         star.starVideos = star.starVideos?.filter { !filter.hides($0) }
     }
 
-    func reloadVideos() {
+    func resetVideos(load: Bool) {
         videoRequest?.cancel()
+        videoRequest = nil
         videoCursor.reset()
         star.starVideos = []
         delegate?.videosCompleted = false
-        loadVideos()
+        if load { loadVideos() }
+    }
+
+    func resetImages(load: Bool) {
+        photoRequest?.cancel()
+        photoRequest = nil
+        photoCursor.reset()
+        images.removeAll()
+        if load { loadImages() }
     }
 
     func loadVideos(skips: Int = 0) {
@@ -56,16 +65,22 @@ final class StarViewCoordinator {
         }
     }
 
-    func loadImages() {
+    func loadImages(skips: Int = 0) {
         guard let name = star.starName else { delegate?.reloadImages("No data found".localized); return }
         guard let id = photoCursor.begin() else { return }
         photoRequest = APIService.shared.getStarImages(offSet: photoCursor.next, starName: name) { [weak self] result in
             guard let self = self else { return }
             switch result {
             case .success(let items):
-                let urls = items.compactMap { $0.tURL460 }.filter { URL(string: $0)?.host != nil }
-                guard self.photoCursor.finish(id, success: true, end: urls.isEmpty) else { return }
+                let filter = ContentFilter.current
+                var known = Set(self.images)
+                let urls = items.filter { !filter.hides($0.desc) }
+                    .compactMap { $0.tURL460 ?? $0.tURL }
+                    .filter { ReelPlaybackPolicy.validURL($0) != nil && known.insert($0).inserted }
+                let more = !items.isEmpty && urls.isEmpty && skips < 2
+                guard self.photoCursor.finish(id, success: true, end: urls.isEmpty && !more) else { return }
                 self.photoRequest = nil
+                if more { self.loadImages(skips: skips + 1); return }
                 self.images.append(contentsOf: urls)
                 self.delegate?.reloadImages(self.images.isEmpty ? "No data found".localized : nil)
             case .failure(let error):

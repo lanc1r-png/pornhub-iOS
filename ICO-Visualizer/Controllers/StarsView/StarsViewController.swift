@@ -1,210 +1,196 @@
-//
-//  StarsViewController.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 03/11/21.
-//  Copyright © 2021 Anonymous. All rights reserved.
-//
-
 import UIKit
-import CCBottomRefreshControl
 
-class StarsViewController: BaseViewController {
-    
+final class StarsViewController: UITableViewController, UISearchResultsUpdating {
+    weak var tabDelegate: TabBarViewControllerDelegate?
     private var coordinator: StarsViewCoordinator!
-    
-    let searchView: UIView = {
-        let view = UIView()
-        view.translatesAutoresizingMaskIntoConstraints = false
-        view.backgroundColor = ColorLayout.default_tab_background
-        view.setShadowAndCorner(cornerRadius: 8)
-        return view
-    }()
-    
-    let searchField: UITextField = {
-        let field = UITextField()
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.returnKeyType = .search
-        field.keyboardType = .default
-        field.borderStyle = .none
-        field.backgroundColor = ColorLayout.default_tab_background
-        field.placeholder = " " + "Search...".localized
-        field.textColor = ColorLayout.default_text
-        field.attributedPlaceholder = NSAttributedString(
-            string: " " + "Search...".localized,
-            attributes: [NSAttributedString.Key.foregroundColor: ColorLayout.default_text]
-        )
-        var imageView = UIImageView();
-        var image = UIImage(named: "search_icon")
-        imageView.image = image;
-        imageView.tintColor = .lightGray
-        field.leftView = imageView
-        field.leftViewMode = UITextField.ViewMode.always
-        field.leftViewMode = .always
-        return field
-    }()
+    private let search = UISearchController(searchResultsController: nil)
+    private var onlySaved = false
+    private var rows: [Star] = []
+    private var failure: String?
+    private var isLoading = true
+
+    init() { super.init(style: .insetGrouped) }
+    required init?(coder: NSCoder) { fatalError("Programmatic performer catalog") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        
-        self.view.addSubview(self.searchView)
-        searchView.topAnchor.constraint(equalTo: self.view.topAnchor).isActive = true
-        searchView.leadingAnchor.constraint(equalTo: self.view.leadingAnchor).isActive = true
-        searchView.trailingAnchor.constraint(equalTo: self.view.trailingAnchor).isActive = true
-        searchView.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        
-        self.searchView.addSubview(searchField)
-        searchField.trailingAnchor.constraint(equalTo: self.searchView.trailingAnchor, constant: -30).isActive = true
-        searchField.leadingAnchor.constraint(equalTo: self.searchView.leadingAnchor, constant: 30).isActive = true
-        searchField.centerYAnchor.constraint(equalTo: self.searchView.centerYAnchor).isActive = true
-        searchField.delegate = self
-        
-        collectionView.delegate = self
-        collectionView.dataSource = self
-        collectionView.register(cellType: VideoCollectionViewCell.self)
-        collectionView.register(cellType: TitleCollectionViewCell.self)
-        collectionView.register(cellType: StarCollectionViewCell.self)
-        collectionView.register(TitleSectionHeaderReusableView.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: TitleSectionHeaderReusableView.className)
-        if let flowLayout = collectionView?.collectionViewLayout as? UICollectionViewFlowLayout {
-            flowLayout.sectionInset = UIEdgeInsets(top: 0, left: 0, bottom: 15, right: 0)
-            flowLayout.headerReferenceSize = CGSize(width: UIScreen.main.bounds.width, height: 85)
-            flowLayout.sectionHeadersPinToVisibleBounds = true
-            flowLayout.estimatedItemSize = UICollectionViewFlowLayout.automaticSize
-        }
-        
         coordinator = StarsViewCoordinator(self)
-        collectionView.keyboardDismissMode = .onDrag
-        coordinator.loadData()
-        let refreshControl = UIRefreshControl()
-        refreshControl.tintColor = .white
-        refreshControl.addTarget(self, action: #selector(refresh), for: .valueChanged)
-
-        collectionView.refreshControl = refreshControl
-        collectionView.refreshControl?.bounds = CGRect(x: refreshControl.bounds.origin.x,
-                                       y: -50,
-                                       width: refreshControl.bounds.size.width,
-                                       height: refreshControl.bounds.size.height)
-        self.collectionView.refreshControl?.beginRefreshing()
-        NotificationCenter.default.addObserver(self, selector: #selector(onDidUpdateBookmarks(_:)), name: .didUpdateBookmarks, object: nil)
-    
+        tableView.backgroundColor = ColorLayout.default_background
+        tableView.register(LibraryRowCell.self, forCellReuseIdentifier: LibraryRowCell.reuseID)
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 82
+        tableView.keyboardDismissMode = .onDrag
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchBar.placeholder = "Search...".localized
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = true
+        definesPresentationContext = true
+        let refresh = UIRefreshControl()
+        refresh.addTarget(self, action: #selector(reloadCatalog), for: .valueChanged)
+        refreshControl = refresh
+        NotificationCenter.default.addObserver(self, selector: #selector(bookmarksChanged), name: .didUpdateBookmarks, object: nil)
+        updateMenu()
+        reloadCatalog()
     }
-    
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        refreshRows()
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        self.searchForStar()
+        searchForStar()
     }
 
+    func viewDidSet() { searchForStar() }
 
-    @objc func refresh(_ sender: Any) {
-        DispatchQueue.main.async {
-            self.coordinator.loadData()
-            self.collectionView.refreshControl?.beginRefreshing()
-        }
-    }
-    
-    func searchForStar(){
-        if let starToFind = UserPreferences.shared.starToFind, let starFound = self.coordinator.stars.first(where: { $0.star?.starName == starToFind })?.star {
+    private func searchForStar() {
+        guard isViewLoaded, navigationController?.topViewController === self, view.window != nil,
+              let name = UserPreferences.shared.starToFind else { return }
+        if let match = coordinator.findStar(named: name) ?? UserBookmakrs.shared.getStarsBookmarks().first(where: {
+            $0.starName?.caseInsensitiveCompare(name) == .orderedSame
+        }) {
             UserPreferences.shared.starToFind = nil
-            let vc = StarViewController()
-            vc.tabDelegate = self.tabDelegate
-            vc.star = starFound
-            self.navigationController?.pushViewController(vc, animated: true)
+            showProfile(match)
+        } else if !isLoading && failure == nil {
+            UserPreferences.shared.starToFind = nil
+            onlySaved = false
+            search.searchBar.text = name
+            coordinator.filterStars(filter: name)
+            updateMenu()
         }
     }
-    
-    override func viewDidSet() {
-        super.viewDidSet()
-        self.searchForStar()
-    }
-    
-    @objc func onDidUpdateBookmarks(_ notification: Notification)
-    {
-        DispatchQueue.main.async {
-            self.collectionView.reloadData()
-        }
-    }
-    
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-}
 
-extension StarsViewController: UITextFieldDelegate{
-    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-        self.searchField.resignFirstResponder()
-        DispatchQueue.main.async {
-            self.coordinator.filterStars(filter: textField.text ?? "")
-        }
-        return true
-    }
-}
-
-extension StarsViewController: UICollectionViewDelegate, UICollectionViewDataSource {
-    
-    func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath) -> UICollectionReusableView {
-        switch kind {
-        case UICollectionView.elementKindSectionHeader:
-            let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: TitleSectionHeaderReusableView.className, for: indexPath) as! TitleSectionHeaderReusableView
-            
-            if self.coordinator.stars.count == 0 {
-                headerView.setupTitle(title: ("") + (coordinator.fromCache ? " · " + "Cached catalog".localized : ""))
+    private func updateMenu() {
+        let options = [
+            UIAction(title: "All performers".localized, image: UIImage(systemName: "person.2"), state: onlySaved ? .off : .on) { [weak self] _ in
+                self?.onlySaved = false
+                self?.updateMenu()
+                self?.refreshRows()
+            },
+            UIAction(title: "Saved performers".localized, image: UIImage(systemName: "bookmark"), state: onlySaved ? .on : .off) { [weak self] _ in
+                self?.onlySaved = true
+                self?.updateMenu()
+                self?.refreshRows()
             }
-            else{
-                headerView.setupTitle(title: ("Pornstars".localized) + (coordinator.fromCache ? " · " + "Cached catalog".localized : ""))
+        ]
+        let menu = UIMenu(children: options)
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: nil, image: UIImage(systemName: onlySaved ? "bookmark.fill" : "line.3.horizontal.decrease.circle"),
+                                                           primaryAction: nil, menu: menu)
+        navigationItem.leftBarButtonItem?.accessibilityLabel = "Performer filter".localized
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        coordinator?.filterStars(filter: searchController.searchBar.text ?? "")
+    }
+
+    @objc private func reloadCatalog() {
+        isLoading = true
+        failure = nil
+        refreshControl?.beginRefreshing()
+        coordinator.loadData()
+        refreshRows()
+    }
+
+    @objc private func bookmarksChanged() { refreshRows() }
+
+    private func refreshRows() {
+        let query = (search.searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if onlySaved {
+            rows = UserBookmakrs.shared.getStarsBookmarks().reversed().filter {
+                query.isEmpty || $0.starName?.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
             }
-            return headerView
-
-        case UICollectionView.elementKindSectionFooter:
-            return UICollectionReusableView()
-
-        default:
-            fatalError("Unexpected element kind")
+        } else {
+            rows = coordinator.stars.compactMap { $0.star }
         }
+        let status: String?
+        if rows.isEmpty {
+            if onlySaved && !UserBookmakrs.shared.starDataReadable { status = "Could not read or save library".localized }
+            else if let failure = failure, !onlySaved { status = failure + "\n" + "Pull down to retry".localized }
+            else if isLoading && !onlySaved { status = "Loading…".localized }
+            else { status = "No matching items".localized }
+        } else { status = nil }
+        if let status = status {
+            let label = UILabel()
+            label.font = .preferredFont(forTextStyle: .body)
+            label.adjustsFontForContentSizeCategory = true
+            label.numberOfLines = 0
+            label.textAlignment = .center
+            label.textColor = .secondaryLabel
+            label.text = status
+            tableView.backgroundView = label
+        } else { tableView.backgroundView = nil }
+        tableView.reloadData()
     }
-    
-    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, referenceSizeForHeaderInSection section: Int) -> CGSize {
-        return CGSize(width: collectionView.frame.width,height:170)
+
+    private func showProfile(_ star: Star) {
+        guard star.starName != nil else { return }
+        search.isActive = false
+        let controller = StarViewController()
+        controller.star = star
+        controller.tabDelegate = tabDelegate
+        navigationController?.pushViewController(controller, animated: true)
     }
-    
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        return self.coordinator.stars.count
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        if onlySaved { return "Saved performers".localized }
+        if let _ = failure, !rows.isEmpty { return "Pull down to retry".localized }
+        return coordinator?.fromCache == true ? "Cached catalog".localized : nil
     }
-    
-    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: StarCollectionViewCell.className, for: indexPath) as! StarCollectionViewCell
-        if let star = self.coordinator.stars[indexPath.row].star{
-            cell.setup(star: star)
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: LibraryRowCell.reuseID, for: indexPath) as! LibraryRowCell
+        let item = rows[indexPath.row]
+        var caption = item.videosCountAll.map { $0 + " " + "Videos".localized } ?? ""
+        if UserBookmakrs.shared.checkStarBookmarksCointain(item) {
+            caption += (caption.isEmpty ? "" : " · ") + "Saved".localized
         }
-        
+        cell.configure(title: item.starName ?? "", subtitle: caption, image: item.starThumb, symbol: "person.crop.circle")
         return cell
     }
-    
-    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        
-        if let star = self.coordinator.stars[indexPath.row].star, let _ = star.starName {
-            let vc = StarViewController()
-            vc.star = star
-            vc.tabDelegate = self.tabDelegate
-            self.navigationController?.pushViewController(vc, animated: true)
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard rows.indices.contains(indexPath.row) else { return }
+        showProfile(rows[indexPath.row])
+    }
+
+    override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath,
+                            point: CGPoint) -> UIContextMenuConfiguration? {
+        guard rows.indices.contains(indexPath.row) else { return nil }
+        let item = rows[indexPath.row]
+        let saved = UserBookmakrs.shared.checkStarBookmarksCointain(item)
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            UIMenu(children: [
+                UIAction(title: (saved ? "Remove bookmark" : "Bookmark").localized, image: UIImage(systemName: saved ? "bookmark.slash" : "bookmark")) { _ in
+                    if saved { UserBookmakrs.shared.removeStarBookmark(star: item) }
+                    else { UserBookmakrs.shared.saveStarToBookmark(star: item) }
+                }
+            ])
         }
     }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
 }
 
 extension StarsViewController: StarsViewControllerDelegate {
     func reloadView() {
-        DispatchQueue.main.async {
-            self.errorTextLabel.isHidden = true
-            self.collectionView.reloadData()
-            self.collectionView.refreshControl?.endRefreshing()
-            self.searchForStar()
+        if !coordinator.isLoading {
+            isLoading = false
+            refreshControl?.endRefreshing()
         }
+        refreshRows()
+        searchForStar()
     }
-    
+
     func onError(error: Error) {
-        self.collectionView.refreshControl?.endRefreshing()
-        self.errorTextLabel.isHidden = !self.coordinator.stars.isEmpty
-        self.errorTextLabel.text = error.localizedDescription
+        isLoading = false
+        failure = error.localizedDescription
+        refreshControl?.endRefreshing()
+        refreshRows()
     }
 }
-
-

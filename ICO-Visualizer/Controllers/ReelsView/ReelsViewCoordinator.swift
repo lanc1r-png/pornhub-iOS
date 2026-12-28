@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 final class ReelsViewCoordinator {
     private weak var delegate: ReelsViewControllerDelegate?

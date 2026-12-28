@@ -432,7 +432,7 @@ extension HomeViewController: UICollectionViewDataSource, UICollectionViewDelega
         guard let rows = coordinator?.videos, rows.indices.contains(indexPath.item) else { return nil }
         let video = rows[indexPath.item]
         guard let id = video.videoID, !id.isEmpty else { return nil }
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             let saved = UserBookmakrs.shared.checkVideoBookmarksCointain(video)
             let action = UIAction(title: (saved ? "Remove bookmark" : "Add bookmark").localized, image: UIImage(systemName: saved ? "bookmark.slash" : "bookmark")) { _ in
                 guard !ContentFilter.current.hides(video) else { return }
@@ -442,7 +442,18 @@ extension HomeViewController: UICollectionViewDataSource, UICollectionViewDelega
                     UserBookmakrs.shared.saveVideoToBookmark(video: video)
                 }
             }
-            return UIMenu(children: [action])
+            let later = UIAction(title: "Watch later".localized, image: UIImage(systemName: "clock")) { [weak self] _ in
+                guard let self = self, !ContentFilter.current.hides(video) else { return }
+                do {
+                    try LibraryStore.shared.addWatchLater([video])
+                    LibraryUI.feedback("Saved".localized, on: self)
+                } catch { LibraryUI.report(error, on: self) }
+            }
+            let folder = UIAction(title: "Add to collection".localized, image: UIImage(systemName: "folder.badge.plus")) { [weak self] _ in
+                guard let self = self, !ContentFilter.current.hides(video) else { return }
+                LibraryUI.chooseCollection(on: self, videos: [video])
+            }
+            return UIMenu(children: [action, later, folder])
         }
     }
 }
