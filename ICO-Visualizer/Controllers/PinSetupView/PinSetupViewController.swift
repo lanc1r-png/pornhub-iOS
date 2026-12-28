@@ -141,8 +141,9 @@ class PinSetupViewController: UIViewController {
                     self?.dismiss(animated: true, completion: nil)
                 }
                 else if self?.pinText == UserPreferences.shared.userFakePin {
-                    NotificationCenter.default.post(name: .didEnterFakePin, object: nil)
-                    self?.dismiss(animated: true, completion: nil)
+                    self?.dismiss(animated: false) {
+                        NotificationCenter.default.post(name: .didEnterFakePin, object: nil)
+                    }
                 }
                 else{
                     self?.descriptionLabel.text = "Wrong PIN".localized

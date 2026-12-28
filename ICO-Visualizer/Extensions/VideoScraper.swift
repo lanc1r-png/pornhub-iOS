@@ -25,6 +25,7 @@ struct VideoOwner {
 }
 
 struct OwnerVideo {
+    let labels: String
     let key: String
     let title: String
     let thumb: URL?
@@ -68,38 +69,52 @@ enum VideoScraper {
     // MARK: Streams
 
     /// The watch page carries every quality (240p…1080p); the lightweight embed page only has 480p.
-    static func loadMedia(viewKey: String, completion: @escaping ([StreamOption]) -> Void) {
-        fetchWatch(viewKey: viewKey) { html in
+    @discardableResult
+    static func loadMedia(viewKey: String, completion: @escaping ([StreamOption]) -> Void) -> RequestHandle {
+        let handle = RequestHandle()
+        func done(_ options: [StreamOption]) {
+            if !handle.isCancelled { completion(options) }
+        }
+        handle.include(fetchWatch(viewKey: viewKey) { html in
+            guard !handle.isCancelled else { return }
             if let html = html {
                 let parsed = streams(in: html)
                 var all = parsed.found.sorted { $0.height > $1.height }
-                if all.isEmpty, let master = parsed.auto { all = [StreamOption(height: 0, url: master, isHLS: true)] }
-                if !all.isEmpty { completion(all); return }
+                if let master = parsed.auto { all.append(StreamOption(height: 0, url: master, isHLS: true)) }
+                if !all.isEmpty { DispatchQueue.main.async { done(all) }; return }
             }
-            loadMediaFromEmbed(viewKey: viewKey, completion: completion)
-        }
+            handle.include(loadMediaFromEmbed(viewKey: viewKey, completion: done))
+        })
+        return handle
     }
 
-    // One watch-page download is shared by the stream list and the uploader lookup.
-    private static var watchCache: [String: String] = [:]
-    private static var watchWaiters: [String: [(String?) -> Void]] = [:]
+    // The network client shares identical in-flight GETs. Keep only a short-lived in-memory snapshot.
+    private static var watchCache: [String: (html: String, expires: Date)] = [:]
 
-    private static func fetchWatch(viewKey: String, completion: @escaping (String?) -> Void) {
+    private static func fetchWatch(viewKey: String, completion: @escaping (String?) -> Void) -> RequestHandle {
+        let handle = RequestHandle()
         DispatchQueue.main.async {
-            if let cached = watchCache[viewKey] { completion(cached); return }
-            if watchWaiters[viewKey] != nil { watchWaiters[viewKey]?.append(completion); return }
-            watchWaiters[viewKey] = [completion]
-            VideoExtras.fetch("\(site)/view_video.php?viewkey=\(viewKey)") { html in
-                DispatchQueue.main.async {
-                    if let html = html {
-                        if watchCache.count > 6 { watchCache.removeAll() }
-                        watchCache[viewKey] = html
-                    }
-                    let waiting = watchWaiters.removeValue(forKey: viewKey) ?? []
-                    waiting.forEach { $0(html) }
+            guard !handle.isCancelled else { return }
+            watchCache = watchCache.filter { $0.value.expires > Date() }
+            if let cached = watchCache[viewKey] {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    if !handle.isCancelled { completion(cached.html) }
                 }
+                return
             }
+            handle.include(VideoExtras.fetch("\(site)/view_video.php?viewkey=\(viewKey)") { html in
+                guard !handle.isCancelled else { return }
+                if let html = html {
+                    DispatchQueue.main.async {
+                        guard !handle.isCancelled else { return }
+                        if watchCache.count >= 6 { watchCache.removeAll() }
+                        watchCache[viewKey] = (html, Date().addingTimeInterval(60))
+                    }
+                }
+                completion(html)
+            })
         }
+        return handle
     }
 
     /// Reads the `mediaDefinitions` list out of a page.
@@ -133,20 +148,21 @@ enum VideoScraper {
         return (found, auto, remote)
     }
 
-    private static func loadMediaFromEmbed(viewKey: String, completion: @escaping ([StreamOption]) -> Void) {
-        func done(_ options: [StreamOption]) { DispatchQueue.main.async { completion(options) } }
-        VideoExtras.fetch("\(site)/embed/\(viewKey)") { html in
+    private static func loadMediaFromEmbed(viewKey: String, completion: @escaping ([StreamOption]) -> Void) -> RequestHandle {
+        let handle = RequestHandle()
+        func done(_ options: [StreamOption]) { DispatchQueue.main.async { if !handle.isCancelled { completion(options) } } }
+        handle.include(VideoExtras.fetch("\(site)/embed/\(viewKey)") { html in
             guard let html = html else { done([]); return }
             let parsed = streams(in: html)
             func finish(extra: [StreamOption]) {
                 var all = parsed.found
                 for option in extra where !all.contains(where: { $0.height == option.height }) { all.append(option) }
                 all.sort { $0.height > $1.height }
-                if all.isEmpty, let master = parsed.auto { all = [StreamOption(height: 0, url: master, isHLS: true)] }
+                if let master = parsed.auto { all.append(StreamOption(height: 0, url: master, isHLS: true)) }
                 done(all)
             }
             guard let remoteURL = parsed.remote else { finish(extra: []); return }
-            VideoExtras.fetch(remoteURL.absoluteString) { body in
+            handle.include(VideoExtras.fetch(remoteURL.absoluteString) { body in
                 var extra: [StreamOption] = []
                 if let body = body,
                    let array = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [[String: Any]] {
@@ -156,8 +172,9 @@ enum VideoScraper {
                     }
                 }
                 finish(extra: extra)
-            }
-        }
+            })
+        })
+        return handle
     }
 
     private static func truthy(_ value: Any?) -> Bool {
@@ -195,8 +212,10 @@ enum VideoScraper {
 
     // MARK: Uploader
 
-    static func loadOwner(viewKey: String, completion: @escaping (VideoOwner?) -> Void) {
-        fetchWatch(viewKey: viewKey) { html in
+    @discardableResult
+    static func loadOwner(viewKey: String, completion: @escaping (VideoOwner?) -> Void) -> RequestHandle {
+        let handle = RequestHandle()
+        handle.include(fetchWatch(viewKey: viewKey) { html in
             var owner: VideoOwner?
             if let html = html, let r = html.range(of: "userInfoContainer") {
                 let segment = String(html[r.lowerBound...].prefix(4500))
@@ -210,30 +229,41 @@ enum VideoScraper {
                                        videosCount: (count?.isEmpty ?? true) ? nil : count)
                 }
             }
-            completion(owner)
-        }
+            DispatchQueue.main.async { if !handle.isCancelled { completion(owner) } }
+        })
+        return handle
     }
 
     // MARK: Uploader videos
 
-    static func loadOwnerVideos(owner: VideoOwner, sort: OwnerSort, page: Int, completion: @escaping ([OwnerVideo]) -> Void) {
+    @discardableResult
+    static func loadOwnerVideos(owner: VideoOwner, sort: OwnerSort, page: Int,
+                                completion: @escaping (Result<[OwnerVideo], Error>) -> Void) -> RequestHandle {
+        let handle = RequestHandle()
         func url(sorted: Bool) -> String {
             var query = "page=\(page)"
             if sorted { query = "o=\(sort.code(for: owner.kind))&" + query }
             return "\(site)\(owner.path)/videos?\(query)"
         }
-        VideoExtras.fetch(url(sorted: true)) { html in
-            var videos = html.map { parseVideos($0) } ?? []
-            if videos.isEmpty && page == 1 {
-                // The sort code may not be supported for this kind of page: retry with the site's default order
-                VideoExtras.fetch(url(sorted: false)) { retry in
-                    videos = retry.map { parseVideos($0) } ?? []
-                    DispatchQueue.main.async { completion(videos) }
-                }
-                return
-            }
-            DispatchQueue.main.async { completion(videos) }
+        func done(_ result: Result<[OwnerVideo], Error>) {
+            DispatchQueue.main.async { if !handle.isCancelled { completion(result) } }
         }
+        handle.include(VideoExtras.fetchResult(url(sorted: true)) { result in
+            guard !handle.isCancelled else { return }
+            switch result {
+            case .failure(let error): done(.failure(error))
+            case .success(let html):
+                let videos = parseVideos(html)
+                if videos.isEmpty && page == 1 {
+                    handle.include(VideoExtras.fetchResult(url(sorted: false)) { retry in
+                        done(retry.map { parseVideos($0) })
+                    })
+                } else {
+                    done(.success(videos))
+                }
+            }
+        })
+        return handle
     }
 
     static func parseVideos(_ html: String) -> [OwnerVideo] {
@@ -265,7 +295,9 @@ enum VideoScraper {
                 ?? captures(#"class="duration">([^<]+)<"#, in: chunk)?.first ?? "")
             let views = VideoExtras.clean(captures(#"class="views">\s*<var>([^<]+)</var>"#, in: chunk)?.first ?? "")
             seen.insert(key)
-            result.append(OwnerVideo(key: key, title: title, thumb: thumb, duration: duration, views: views))
+            let labels = ["data-category", "data-categories", "data-segment", "data-tags"]
+                .compactMap { attribute($0, in: chunk) }.joined(separator: " ")
+            result.append(OwnerVideo(labels: labels, key: key, title: title, thumb: thumb, duration: duration, views: views))
         }
         return result
     }

@@ -12,6 +12,12 @@ import UIKit
 class ImageCollectionViewCell: UICollectionViewCell {
     @IBOutlet weak var imageView: UIImageView!
     
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        imageView.sd_cancelCurrentImageLoad()
+        imageView.image = nil
+    }
+
     func setup(imageUrl: String){
         self.imageView.clipsToBounds = true
         self.imageView.sd_setImage(with: URL(string: imageUrl), placeholderImage: nil, options: [.retryFailed, .scaleDownLargeImages], completed: nil)

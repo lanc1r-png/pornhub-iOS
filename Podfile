@@ -5,13 +5,8 @@ target 'ICO-visualizer' do
   use_frameworks!
 
   # Pods for ICO-visualizer
-  pod 'Alamofire'
   pod 'SDWebImage'
-  pod 'ImageViewer.swift', '~> 3.0'
-  pod 'ImageViewer.swift/Fetcher', '~> 3.0'
-  pod 'CCBottomRefreshControl'
   pod 'SVPinView', '~> 1.0'
-  pod 'AlamofireNetworkActivityLogger'
 end
 
 # Old pods declare very low deployment targets that modern Xcode no longer supports.

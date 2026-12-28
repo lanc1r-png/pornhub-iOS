@@ -15,6 +15,7 @@ class NavigationButtonCollectionViewCell: FullWidthCollectionViewCell {
 
     override func awakeFromNib() {
         super.awakeFromNib()
+        tapView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
         for c in contentView.constraints {
             if c.firstAttribute == .leading || c.firstAttribute == .trailing { c.constant = 4 } else { c.constant = 6 }
         }
@@ -34,10 +35,14 @@ class NavigationButtonCollectionViewCell: FullWidthCollectionViewCell {
         tapView.subviews.compactMap { $0 as? UIImageView }.first?.transform = CGAffineTransform(translationX: -18, y: 0)
         self.tapAction = onTap
         tapView.isUserInteractionEnabled = true
-        let tap = UITapGestureRecognizer(target: self, action: #selector(self.handleTap(_:)))
-        tapView.addGestureRecognizer(tap)
+
     }
     
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        tapAction = nil
+    }
+
     @objc func handleTap(_ sender: UITapGestureRecognizer? = nil) {
         self.tapAction?()
     }

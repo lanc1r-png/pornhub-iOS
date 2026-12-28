@@ -18,6 +18,11 @@ class ToggleCollectionViewCell: FullWidthCollectionViewCell {
         self.switchView.setOn(isOn, animated: false)
     }
     
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        onSwitchStateChanged = nil
+    }
+
     @IBAction func onSwitchChanged(_ sender: UISwitch) {
         onSwitchStateChanged?(sender.isOn)
     }

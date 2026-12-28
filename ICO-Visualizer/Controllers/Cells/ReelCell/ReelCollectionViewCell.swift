@@ -1,255 +1,208 @@
-//
-//  ReelCollectionViewCell.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 10/11/21.
-//  Copyright © 2021 Anonymous. All rights reserved.
-//
-
 import UIKit
-import AVKit
 import AVFoundation
 import SDWebImage
 
-class ReelCollectionViewCell: UICollectionViewCell {
-    
-     @IBOutlet weak var playerView: UIView!
-    @IBOutlet weak var userAvatarView: UIImageView!
-    @IBOutlet weak var usernameLabel: UILabel!
-    
-    @IBOutlet weak var sourceLabel: UILabel!
-    @IBOutlet weak var verifiedIcon: UIImageView!
-    var playerLooper: AVPlayerLooper?
-    var playerLayer:AVPlayerLayer!
-    var player: AVQueuePlayer?
-    private var timeObserver: Any?
-    private weak var observedPlayer: AVQueuePlayer?
+/// Let UIKit size the AVPlayerLayer itself, rather than a cell layout pass
+/// trying to predict the final bounds of its Auto Layout children.
+private final class ReelPlayerSurface: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+/// Reusable rendering surface. Playback belongs exclusively to ReelsPlaybackController.
+final class ReelCollectionViewCell: UICollectionViewCell {
+    static let reuseID = "ReelCollectionViewCell"
+    private let playerHost = ReelPlayerSurface()
+    private var renderingLayer: AVPlayerLayer { playerHost.playerLayer }
+    private let poster = UIImageView()
     private let overlay = ReelOverlayView()
-    private var element: ReelElement?
-    private var overlayInstalled = false
-    
-    @IBOutlet weak var tagsLabel: UILabel!
-    private var userUrl: URL?
-    
-    public var index: Int = 0
-    
-    private var delegate: ReelsViewControllerDelegate?
-    
-    let likesView: IconTextView = {
-        let view = IconTextView(frame: .zero)
-        view.translatesAutoresizingMaskIntoConstraints = false
-        return view
-    }()
-    
-    let viewsView: IconTextView = {
-        let view = IconTextView(frame: .zero)
-        view.translatesAutoresizingMaskIntoConstraints = false
-        return view
-    }()
-    
-    @IBOutlet weak var notContentView: UIView!
-    
-    @IBOutlet weak var progressBar: UIProgressView!
-    private var longPressed: Bool = false
-    
-    func setupNotContentView(){
-        self.notContentView.isUserInteractionEnabled = true
-        self.notContentView.isHidden = false
-        for case let label as UILabel in self.notContentView.subviews { label.text = "There is no more content to show, please check back later! :)".localized }
+    private var readinessObservation: NSKeyValueObservation?
+    private var playbackState: ReelsPlaybackController.State = .inactive
+    private var displayTimeout: DispatchWorkItem?
+    private var displayTimeoutID: UUID?
+    private(set) var representedID: String?
+    var onPlay: (() -> Void)?
+    var onHold: ((Bool) -> Void)?
+    /// true = force a save (double tap); false = toggle. Return actual saved state.
+    var onLike: ((Bool) -> Bool)?
+    var onMute: (() -> Void)?
+    var onShare: (() -> Void)?
+    var onProfile: (() -> Void)?
+    var onRetry: (() -> Void)?
+    var onDisplayTimeout: ((AVPlayer) -> Void)?
+    var onSeekStart: (() -> Void)?
+    var onSeekEnd: ((Double?) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentView.backgroundColor = .black
+        playerHost.backgroundColor = .black
+        playerHost.translatesAutoresizingMaskIntoConstraints = false
+        playerHost.clipsToBounds = true
+        contentView.addSubview(playerHost)
+        poster.translatesAutoresizingMaskIntoConstraints = false
+        poster.clipsToBounds = true
+        poster.isUserInteractionEnabled = false
+        poster.backgroundColor = .black
+        contentView.addSubview(poster)
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(overlay)
+        for subview in [playerHost, overlay] {
+            NSLayoutConstraint.activate([
+                subview.topAnchor.constraint(equalTo: contentView.topAnchor),
+                subview.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+                subview.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+                subview.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
+            ])
+        }
+        NSLayoutConstraint.activate([
+            poster.topAnchor.constraint(equalTo: playerHost.topAnchor),
+            poster.bottomAnchor.constraint(equalTo: playerHost.bottomAnchor),
+            poster.leadingAnchor.constraint(equalTo: playerHost.leadingAnchor),
+            poster.trailingAnchor.constraint(equalTo: playerHost.trailingAnchor)
+        ])
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+        double.numberOfTapsRequired = 2
+        tap.require(toFail: double)
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+        playerHost.addGestureRecognizer(tap)
+        playerHost.addGestureRecognizer(double)
+        playerHost.addGestureRecognizer(hold)
+        overlay.onPlay = { [weak self] in self?.onPlay?() }
+        overlay.onLike = { [weak self] in
+            guard let self = self, let liked = self.onLike?(false) else { return }
+            self.overlay.setLiked(liked)
+        }
+        overlay.onMute = { [weak self] in self?.onMute?() }
+        overlay.onShare = { [weak self] in self?.onShare?() }
+        overlay.onProfile = { [weak self] in self?.onProfile?() }
+        overlay.onRetry = { [weak self] in self?.onRetry?() }
+        overlay.onSeekStart = { [weak self] in self?.onSeekStart?() }
+        overlay.onSeekEnd = { [weak self] fraction in self?.onSeekEnd?(fraction) }
+        accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "Play or pause".localized, target: self, selector: #selector(accessibilityToggle))
+        ]
     }
-    
-    func setup(element: ReelElement, index: Int, playOnStart: Bool, isAudioOn: Bool, delegate: ReelsViewControllerDelegate){
-        notContentView.isHidden = true
-        self.delegate = delegate
-        self.element = element
-        installOverlay()
-        guard let url = URL(string: element.videoUrl ?? "") else { return }
-        sourceLabel.text = UserPreferences.shared.reelSource.rawValue
-        //progressBar.isHidden = element.duration == nil
-        let avatarplaceholder = UIImage(named: "user_icon")
-        
-        if let avatarUrl = URL(string: element.avatarUrl ?? ""){
-            userAvatarView.sd_setImage(with: avatarUrl, completed: {image,_,_,_ in
-                if let image = image {
-                    self.userAvatarView.image = image
-                }
-                else{
-                    self.userAvatarView.image = avatarplaceholder
-                }
-            })
-        }
-        else{
-            userAvatarView.image = avatarplaceholder
-        }
-        usernameLabel.text = "@\(element.username ?? "")"
-        
-        if element.tags?.count ?? 0 > 0, let joinedString = element.tags?.joined(separator: " #") {
-            tagsLabel.text = "#\(joinedString)"
-        }
-        else{
-            tagsLabel.text = ""
-        }
 
-        
-        self.index = index
-        self.playerView.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
-        let playerItem = AVPlayerItem(url: url)
-        playerItem.preferredForwardBufferDuration = 4
-        if let observer = timeObserver { observedPlayer?.removeTimeObserver(observer); timeObserver = nil }
-        self.player = AVQueuePlayer(items: [playerItem])
-        self.player?.automaticallyWaitsToMinimizeStalling = false
-        observedPlayer = self.player
-        self.playerLayer = AVPlayerLayer(player: self.player)
-        self.playerLooper = AVPlayerLooper(player: self.player!, templateItem: playerItem)
-        self.playerView.layer.addSublayer(self.playerLayer!)
-        self.player?.volume = isAudioOn ? 1 : 0
-        if playOnStart {
-            self.player?.play()
-        }
-        else{
-            self.player?.pause()
-        }
-        
-        for recognizer in self.playerView.gestureRecognizers ?? [] {
-            playerView.removeGestureRecognizer(recognizer)
-        }
+    required init?(coder: NSCoder) { fatalError("Programmatic cell") }
 
-        let soundTap = UITapGestureRecognizer(target: self, action: #selector(self.switchSoundTap(_:)))
-        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(self.doubleTapped(_:)))
-        doubleTap.numberOfTapsRequired = 2
-        soundTap.require(toFail: doubleTap)
-        playerView.isUserInteractionEnabled = true
-        playerView.addGestureRecognizer(soundTap)
-        playerView.addGestureRecognizer(doubleTap)
-        
-        let longPressRecognizer = UILongPressGestureRecognizer(target: self, action: #selector(self.longPressed(_:)))
-        playerView.addGestureRecognizer(longPressRecognizer)
-        
-        timeObserver = player?.addPeriodicTimeObserver(forInterval: CMTime(value: CMTimeValue(1), timescale: 2), queue: DispatchQueue.main) {[weak self] (progressTime) in
-            let currentTime = Float(CMTimeGetSeconds(progressTime))
-            let progress = self?.normalize(val: currentTime, min: 0, max: Float(CMTimeGetSeconds(playerItem.duration))) ?? 0
-            self?.progressBar.setProgress(progress, animated: progress == 0 ? false : true)
+    func configure(item: ReelElement, liked: Bool, audioOn: Bool) {
+        detachPlayer()
+        representedID = item.identifier
+        let portrait = (item.width ?? 0) > 0 && (item.height ?? 0) > (item.width ?? 0)
+        renderingLayer.videoGravity = portrait ? .resizeAspectFill : .resizeAspect
+        poster.contentMode = portrait ? .scaleAspectFill : .scaleAspectFit
+        poster.sd_cancelCurrentImageLoad()
+        poster.image = nil
+        poster.isHidden = false
+        if let url = ReelPlaybackPolicy.validURL(item.posterURL) {
+            poster.sd_setImage(with: url, placeholderImage: nil, options: [.scaleDownLargeImages], completed: nil)
         }
-        
-        verifiedIcon.isHidden = !(element.verified ?? false)
-        
-        DispatchQueue.main.async {//After(deadline: .now() + 0.2) {
-            self.playerLayer.videoGravity = (element.width ?? 0 < element.height ?? 1) ? .resizeAspectFill : .resizeAspect
-            self.userAvatarView.layer.cornerRadius = self.userAvatarView.frame.width / 2
-            self.userAvatarView.layer.borderWidth = 1
-            self.userAvatarView.layer.borderColor = UIColor.white.cgColor
-            self.playerLayer?.frame = self.playerView.bounds
-            self.bringSubviewToFront(self.userAvatarView)
-            self.bringSubviewToFront(self.notContentView)
-            self.usernameLabel.isUserInteractionEnabled = true
-            self.userAvatarView.isUserInteractionEnabled = true
-            for recognizer in self.usernameLabel.gestureRecognizers ?? [] {
-                self.usernameLabel.removeGestureRecognizer(recognizer)
-            }
-            for recognizer in self.userAvatarView.gestureRecognizers ?? [] {
-                self.userAvatarView.removeGestureRecognizer(recognizer)
-            }
-            if let profileUrl = URL(string: element.externalUrl ?? "") {
-                self.userUrl = profileUrl
-                let tap = UITapGestureRecognizer(target: self, action: #selector(self.handleTap(_:)))
-                
-               
+        overlay.configure(item: item, liked: liked, audioOn: audioOn)
+    }
 
-                self.usernameLabel.addGestureRecognizer(tap)
-                self.userAvatarView.addGestureRecognizer(tap)
+    func attachPlayer(_ player: AVPlayer?) {
+        guard renderingLayer.player !== player else { return }
+        cancelDisplayTimeout()
+        readinessObservation?.invalidate()
+        readinessObservation = nil
+        poster.isHidden = false
+        renderingLayer.player = player
+        guard let player = player else { return }
+        readinessObservation = renderingLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self, weak player] _, _ in
+            DispatchQueue.main.async {
+                guard let self = self, let player = player, self.renderingLayer.player === player else { return }
+                self.updateDisplayState()
             }
         }
+        updateDisplayState()
+    }
 
-        self.viewsView.isHidden = true
-        self.likesView.isHidden = true
-        for legacy in [userAvatarView, usernameLabel, tagsLabel, sourceLabel, verifiedIcon] as [UIView?] { legacy?.isHidden = true }
-        progressBar.progressTintColor = .white
-        progressBar.trackTintColor = UIColor.white.withAlphaComponent(0.2)
-        overlay.configure(username: element.username, avatarURL: URL(string: element.avatarUrl ?? ""), verified: element.verified ?? false, tags: element.tags, likes: element.likes, views: element.views, source: UserPreferences.shared.reelSource.rawValue, isAudioOn: UserPreferences.shared.isAudioOn)
-        
+    func detachPlayer() {
+        playbackState = .inactive
+        cancelDisplayTimeout()
+        attachPlayer(nil)
+        poster.isHidden = false
+        overlay.setState(.inactive)
     }
-    
-    func normalize(val: Float, min: Float, max: Float) -> Float {
-        return (val - min) / (max - min)
+
+    func setState(_ state: ReelsPlaybackController.State) {
+        playbackState = state
+        updateDisplayState()
     }
-    
-    @objc func handleTap(_ sender: UITapGestureRecognizer? = nil) {
-        if let url = self.userUrl {
-            self.delegate?.openWebView(title: "", url: url.absoluteString)
-        }
-    }
-    
-    @objc func longPressed(_ sender: UITapGestureRecognizer? = nil) {
-        if (sender?.state == .ended || sender?.state == .cancelled || sender?.state == .failed) && self.longPressed {
-            self.longPressed = false
-            if self.player?.timeControlStatus == .paused {
-                self.player?.play()
-            }
+
+    private func updateDisplayState() {
+        guard let player = renderingLayer.player else {
+            cancelDisplayTimeout()
+            poster.isHidden = false
+            overlay.setState(playbackState)
             return
         }
-        if self.player?.timeControlStatus == .playing {
-            self.longPressed = true
-            self.player?.pause()
-        }
-    }
-    
-    /// TikTok-style: a tap pauses / resumes the video.
-    @objc func switchSoundTap(_ sender: UITapGestureRecognizer? = nil) {
-        guard let player = self.player else { return }
-        if player.timeControlStatus == .paused {
-            player.play()
-            overlay.setPaused(false)
+        let ready = renderingLayer.isReadyForDisplay
+        poster.isHidden = ready
+        // A running timebase does not guarantee that a video frame is visible.
+        if playbackState == .playing && !ready {
+            overlay.setState(.buffering)
+            guard displayTimeout == nil else { return }
+            let id = UUID()
+            displayTimeoutID = id
+            let work = DispatchWorkItem { [weak self, weak player] in
+                guard let self = self, let player = player, self.displayTimeoutID == id,
+                      self.renderingLayer.player === player, self.playbackState == .playing,
+                      !self.renderingLayer.isReadyForDisplay else { return }
+                self.cancelDisplayTimeout()
+                self.onDisplayTimeout?(player)
+            }
+            displayTimeout = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: work)
         } else {
-            player.pause()
-            overlay.setPaused(true)
+            cancelDisplayTimeout()
+            overlay.setState(playbackState)
         }
     }
 
-    @objc func doubleTapped(_ sender: UITapGestureRecognizer) {
-        overlay.showHeartBurst(at: sender.location(in: overlay))
+    private func cancelDisplayTimeout() {
+        displayTimeout?.cancel()
+        displayTimeout = nil
+        displayTimeoutID = nil
     }
+    func updateProgress(elapsed: Double, duration: Double?) { overlay.updateProgress(elapsed: elapsed, duration: duration) }
+    func updateAudio(_ enabled: Bool) { overlay.updateAudio(enabled) }
+    func updateLiked(_ liked: Bool) { overlay.setLiked(liked) }
 
-    private func installOverlay() {
-        guard !overlayInstalled else { return }
-        overlayInstalled = true
-        // Frame-based: the overlay always matches the cell's real bounds, whatever the cell's layout pass did
-        overlay.translatesAutoresizingMaskIntoConstraints = true
-        overlay.frame = contentView.bounds
-        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        contentView.insertSubview(overlay, belowSubview: notContentView)
-        overlay.onProfile = { [weak self] in self?.handleTap(nil) }
-        overlay.onMute = { [weak self] in
-            self?.delegate?.switchSound()
-            self?.overlay.updateAudio(isOn: UserPreferences.shared.isAudioOn)
+    @objc private func tapped() { onPlay?() }
+    @objc private func accessibilityToggle() -> Bool { onPlay?(); return onPlay != nil }
+    @objc private func doubleTapped(_ recognizer: UITapGestureRecognizer) {
+        if onLike?(true) == true { overlay.showHeart(at: recognizer.location(in: overlay)) }
+    }
+    @objc private func held(_ recognizer: UILongPressGestureRecognizer) {
+        switch recognizer.state {
+        case .began: onHold?(true)
+        case .ended, .cancelled, .failed: onHold?(false)
+        default: break
         }
-        overlay.onShare = { [weak self] in self?.shareCurrent() }
-    }
-
-    private func shareCurrent() {
-        guard let element = element else { return }
-        let link = element.externalUrl ?? element.videoUrl ?? ""
-        guard let url = URL(string: link) else { return }
-        var responder: UIResponder? = self
-        while let next = responder?.next, !(next is UIViewController) { responder = next }
-        guard let controller = responder?.next as? UIViewController else { return }
-        let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        activity.popoverPresentationController?.sourceView = overlay
-        controller.present(activity, animated: true)
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        overlay.frame = contentView.bounds
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        playerLayer?.frame = playerView.bounds
-        CATransaction.commit()
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        if let observer = timeObserver { observedPlayer?.removeTimeObserver(observer); timeObserver = nil }
-        player?.pause()
+        detachPlayer()
+        representedID = nil
+        poster.sd_cancelCurrentImageLoad()
+        poster.image = nil
+        overlay.clear()
+        onPlay = nil
+        onHold = nil
+        onLike = nil
+        onMute = nil
+        onShare = nil
+        onProfile = nil
+        onRetry = nil
+        onDisplayTimeout = nil
+        onSeekStart = nil
+        onSeekEnd = nil
     }
-    
+
+    deinit { readinessObservation?.invalidate(); displayTimeout?.cancel() }
 }

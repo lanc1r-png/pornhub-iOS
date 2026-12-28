@@ -8,7 +8,7 @@
 
 import Foundation
 
-protocol HomeViewDelegate{
+protocol HomeViewDelegate: AnyObject {
     func reloadView()
     func showError(message: String)
 }

@@ -1,83 +1,48 @@
-//
-//  ReelSourceSelectionViewController.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 16/11/21.
-//  Copyright © 2021 Anonymous. All rights reserved.
-//
-
 import UIKit
 
-class ReelSourceSelectionViewController: BaseViewController {
-    
+final class ReelSourceSelectionViewController: UITableViewController {
     private let sources: [APIService.ReelSource] = [.redgifs, .xxxtik, .tikporn]
-    
+
+    init() { super.init(style: .insetGrouped) }
+    required init?(coder: NSCoder) { fatalError("Programmatic source picker") }
+
+    static func label(_ source: APIService.ReelSource) -> String {
+        switch source {
+        case .redgifs: return "Redgifs".localized
+        case .xxxtik: return "XXX Tik".localized
+        case .tikporn: return "Tik Porn".localized
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        collectionView.setupView(self)
-        
-        if let flowLayout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
-            flowLayout.headerReferenceSize = CGSize(width: UIScreen.main.bounds.width, height: 45)
-            flowLayout.sectionInset = UIEdgeInsets(top: 12, left: 0, bottom: 0, right: 12)
-            flowLayout.sectionHeadersPinToVisibleBounds = true
-            flowLayout.estimatedItemSize = CGSize(
-                width: UIScreen.main.bounds.width - 2,
-                height: 200
-            )
-            flowLayout.invalidateLayout()
-        }
-        
-        collectionView.reloadData()
+        title = "Select Reels source".localized
+        tableView.backgroundColor = ColorLayout.default_background
+        tableView.rowHeight = UITableView.automaticDimension
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sources.count }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "source") ?? UITableViewCell(style: .default, reuseIdentifier: "source")
+        let source = sources[indexPath.row]
+        let selected = source == UserPreferences.shared.reelSource
+        var config = cell.defaultContentConfiguration()
+        config.text = Self.label(source)
+        config.textProperties.numberOfLines = 0
+        config.textProperties.font = .preferredFont(forTextStyle: .body)
+        cell.contentConfiguration = config
+        cell.accessoryType = selected ? .checkmark : .none
+        cell.accessibilityTraits = selected ? [.button, .selected] : .button
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let source = sources[indexPath.row]
+        guard source != UserPreferences.shared.reelSource else { return }
+        UserPreferences.shared.reelSource = source
+        NotificationCenter.default.post(name: .didChangeReelPreference, object: nil)
+        tableView.reloadData()
     }
 }
-
-extension ReelSourceSelectionViewController: UICollectionViewDelegate, UICollectionViewDataSource {
-    
-    func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath) -> UICollectionReusableView {
-        switch kind {
-        case UICollectionView.elementKindSectionHeader:
-
-            let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: TitleSectionHeaderReusableView.className, for: indexPath) as! TitleSectionHeaderReusableView
-            headerView.setupTitle(title: "Select Reel Data Source".localized)
-            
-            return headerView
-
-        case UICollectionView.elementKindSectionFooter:
-            return UICollectionReusableView()
-
-        default:
-            fatalError("Unexpected element kind")
-        }
-    }
-    
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        return sources.count
-    }
-    
-    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        let selectIconCell = collectionView.dequeueReusableCell(withReuseIdentifier: NavigationButtonCollectionViewCell.className, for: indexPath) as! NavigationButtonCollectionViewCell
-        if indexPath.row == 0 {
-            selectIconCell.setup(title: "Redgifs") {
-                UserPreferences.shared.reelSource = self.sources[indexPath.row]
-                NotificationCenter.default.post(name: .didChangeReelPreference, object: nil)
-                self.navigationController?.popViewController(animated: true)
-            }
-        }
-        else if indexPath.row == 1 {
-            selectIconCell.setup(title: "XXX Tik") {
-                UserPreferences.shared.reelSource = self.sources[indexPath.row]
-                NotificationCenter.default.post(name: .didChangeReelPreference, object: nil)
-                self.navigationController?.popViewController(animated: true)
-            }
-        }
-        else if indexPath.row == 2 {
-            selectIconCell.setup(title: "Tik Porn") {
-                UserPreferences.shared.reelSource = self.sources[indexPath.row]
-                NotificationCenter.default.post(name: .didChangeReelPreference, object: nil)
-                self.navigationController?.popViewController(animated: true)
-            }
-        }
-        return selectIconCell
-    }
-}
-

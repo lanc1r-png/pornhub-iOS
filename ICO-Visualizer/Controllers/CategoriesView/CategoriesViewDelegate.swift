@@ -8,7 +8,7 @@
 
 import Foundation
 
-protocol CategoriesViewDelegate{
+protocol CategoriesViewDelegate: AnyObject {
     func reloadView()
     func onError(message: Error)
 }

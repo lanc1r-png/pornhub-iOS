@@ -19,7 +19,13 @@ enum Glass {
                      interactive: Bool = false,
                      fallbackFill: UIColor? = nil) -> UIVisualEffectView {
         let view: UIVisualEffectView
-        if #available(iOS 26.0, *) {
+        if UIAccessibility.isReduceTransparencyEnabled {
+            view = UIVisualEffectView(effect: nil)
+            view.backgroundColor = ColorLayout.default_tab_background
+            view.clipsToBounds = true
+            view.layer.cornerCurve = .continuous
+            if case .rounded(let radius) = shape { view.layer.cornerRadius = radius }
+        } else if #available(iOS 26.0, *) {
             let glass = UIGlassEffect(style: .regular)
             glass.tintColor = tint
             glass.isInteractive = interactive
@@ -44,6 +50,9 @@ enum Glass {
 
     /// Button configuration: native glass buttons on iOS 26+, tinted gray buttons before.
     static func buttonConfiguration(prominent: Bool = false) -> UIButton.Configuration {
+        if UIAccessibility.isReduceTransparencyEnabled {
+            return prominent ? UIButton.Configuration.filled() : UIButton.Configuration.gray()
+        }
         if #available(iOS 26.0, *) {
             return prominent ? UIButton.Configuration.prominentGlass() : UIButton.Configuration.glass()
         }
@@ -52,7 +61,7 @@ enum Glass {
 
     /// Pre-iOS 26 fallback has no glass shape of its own: keep capsules round after layout.
     static func roundCapsuleIfNeeded(_ view: UIVisualEffectView?) {
-        guard let view = view, view.effect is UIBlurEffect else { return }
+        guard let view = view, view.effect == nil || view.effect is UIBlurEffect else { return }
         let radius = view.bounds.height / 2
         if view.layer.cornerRadius != radius { view.layer.cornerRadius = radius }
     }
@@ -80,7 +89,7 @@ extension UIView {
         layer.masksToBounds = true
         layer.borderWidth = 1
         layer.borderColor = UIColor.white.withAlphaComponent(0.09).cgColor
-        backgroundColor = UIColor.white.withAlphaComponent(0.06)
+        backgroundColor = DesignTokens.card
         layer.shadowOpacity = 0
     }
 }

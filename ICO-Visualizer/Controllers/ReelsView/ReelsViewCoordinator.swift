@@ -1,146 +1,154 @@
-//
-//  ReelsViewCoordinator.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 10/11/21.
-//  Copyright © 2021 Anonymous. All rights reserved.
-//
+import UIKit
 
-import Foundation
+final class ReelsViewCoordinator {
+    private weak var delegate: ReelsViewControllerDelegate?
+    private(set) var videos: [ReelElement] = []
+    private var cursor = PageCursor()
+    private var request: RequestHandle?
+    private var pendingID: UUID?
+    private var loadDeadline: DispatchWorkItem?
+    deinit { request?.cancel(); loadDeadline?.cancel() }
+    var ended: Bool { cursor.ended }
+    var isLoading: Bool { pendingID != nil }
 
-class ReelsViewCoordinator {
-    private var delegate: ReelsViewControllerDelegate!
-    
-    public var videos: [ReelElement] = []
-    
-    private var cursor: Int = 1
-    
-    init(_ delegate: ReelsViewControllerDelegate) {
-        self.delegate = delegate
+    init(_ delegate: ReelsViewControllerDelegate) { self.delegate = delegate }
+
+    func cancelLoad() {
+        loadDeadline?.cancel()
+        loadDeadline = nil
+        request?.cancel()
+        request = nil
+        if let id = pendingID { _ = cursor.finish(id, success: false) }
+        pendingID = nil
     }
-    
-    func load(){
-        switch UserPreferences.shared.reelSource {
+
+    func reset() {
+        cancelLoad()
+        cursor.reset()
+        videos.removeAll()
+        delegate?.reloadCollection()
+    }
+
+    func reloadAll() {
+        reset()
+        loadMore()
+    }
+
+    func loadMore(skips: Int = 0) {
+        guard let id = cursor.begin() else { return }
+        pendingID = id
+        // A single visible loading state has a bounded lifetime even when a
+        // provider stalls, retries, or never delivers its completion.
+        let deadline = DispatchWorkItem { [weak self] in
+            guard let self = self, self.pendingID == id else { return }
+            self.cancelLoad()
+            self.delegate?.showReelsError("Reels source timed out".localized)
+        }
+        loadDeadline = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: deadline)
+        let source = UserPreferences.shared.reelSource
+        let filter = ContentFilter.current
+        let complete: ([ReelElement], Int) -> Void = { [weak self] rows, received in
+            guard let self = self, self.pendingID == id else { return }
+            guard source == UserPreferences.shared.reelSource, filter == ContentFilter.current else {
+                self.cancelLoad()
+                return
+            }
+            var known = Set(self.videos.map { $0.identifier })
+            let fresh = rows.filter { $0.isAllowed(by: filter) && known.insert($0.identifier).inserted }
+            let more = fresh.isEmpty && received > 0 && skips < 2
+            guard self.cursor.finish(id, success: true, end: fresh.isEmpty && !more) else { return }
+            self.loadDeadline?.cancel()
+            self.loadDeadline = nil
+            self.pendingID = nil
+            self.request = nil
+            if more { self.loadMore(skips: skips + 1); return }
+            let start = self.videos.count
+            self.videos.append(contentsOf: fresh)
+            self.delegate?.reloadView(newIndexs: (start..<self.videos.count).map { IndexPath(item: $0, section: 0) })
+        }
+        let fail: (Error) -> Void = { [weak self] error in
+            guard let self = self, self.pendingID == id, self.cursor.finish(id, success: false) else { return }
+            self.loadDeadline?.cancel()
+            self.loadDeadline = nil
+            self.pendingID = nil
+            self.request = nil
+            if case .some(.status(404)) = error as? NetworkFailure {
+                self.delegate?.showReelsError("Reels source unavailable (HTTP 404)".localized)
+            } else {
+                self.delegate?.showReelsError(error.localizedDescription)
+            }
+        }
+
+        switch source {
         case .redgifs:
-            self.fetchFromRedgifs()
+            request = APIService.shared.fetchRedgifs(page: cursor.next) { result in
+                switch result {
+                case .failure(let error): fail(error)
+                case .success(let response):
+                    var users = [String: RedgifsUser]()
+                    for user in response.users ?? [] {
+                        if let name = user.username?.lowercased() { users[name] = user }
+                    }
+                    let gifs = response.gifs ?? []
+                    let rows = gifs.compactMap { gif -> ReelElement? in
+                        let sd = ReelPlaybackPolicy.validURL(gif.urls?.sd)?.absoluteString
+                        let hd = ReelPlaybackPolicy.validURL(gif.urls?.hd)?.absoluteString
+                        guard let url = sd ?? hd, filter.allowsReel(tags: gif.tags, url: url) else { return nil }
+                        let user = users[gif.userName?.lowercased() ?? ""]
+                        let profile = user?.profileUrl ?? gif.userName.map { "https://www.redgifs.com/users/\($0)" }
+                        return ReelElement(source: source.rawValue, providerID: gif.id, videoUrl: url,
+                            standardURL: sd, highQualityURL: hd, posterURL: gif.urls?.poster ?? gif.urls?.thumbnail,
+                            username: gif.userName, avatarUrl: user?.profileImageUrl, likes: gif.likes?.int,
+                            views: gif.views?.int, tags: gif.tags, description: nil, verified: gif.verified,
+                            externalUrl: profile, duration: gif.duration?.int, width: gif.width?.int, height: gif.height?.int)
+                    }
+                    complete(rows, gifs.count)
+                }
+            }
         case .xxxtik:
-            self.fetchFromXXXTik()
+            request = APIService.shared.fetchTikFeeds(cursor: cursor.next) { result in
+                switch result {
+                case .failure(let error): fail(error)
+                case .success(let response):
+                    guard let posts = response.data?.posts else { fail(APIServiceError.noDataFound); return }
+                    let rows = posts.compactMap { post -> ReelElement? in
+                        let tags = post.tags?.compactMap { $0.name }
+                        guard let url = [post.redGifsVideoURL, post.vimeoURI].compactMap({ $0 }).first(where: {
+                            filter.allowsReel(tags: tags, description: post.postDescription, url: $0)
+                        }) else { return nil }
+                        let profile = post.author?.name.map { "https://xxxtik.com/@" + $0.replacingOccurrences(of: " ", with: "") }
+                        return ReelElement(source: source.rawValue, providerID: post.uuid ?? post.id.map { String($0) },
+                            videoUrl: url, standardURL: nil, highQualityURL: nil,
+                            posterURL: post.redGifsThumbnailURL ?? post.vimeoThumbnailURL,
+                            username: post.author?.name, avatarUrl: nil, likes: post.count?.reactions,
+                            views: post.reactionInitial, tags: tags, description: post.postDescription,
+                            verified: post.author?.emailVerified, externalUrl: profile ?? post.source,
+                            duration: nil, width: post.width, height: post.height)
+                    }
+                    complete(rows, posts.count)
+                }
+            }
         case .tikporn:
-            self.fetchFromTikPorn()
-        }
-    }
-    
-    func fetchFromRedgifs(){
-        APIService.shared.fetchRedgifs(page: self.cursor) { response in
-            switch response {
-            case .success(let response):
-                var users: [String: RedgifsUser] = [:]
-                for user in response.users ?? [] {
-                    if let name = user.username?.lowercased() { users[name] = user }
+            request = APIService.shared.fetchTikPornFeeds(count: 7) { result in
+                switch result {
+                case .failure(let error): fail(error)
+                case .success(let posts):
+                    let rows = posts.compactMap { post -> ReelElement? in
+                        let tags = post.tags?.compactMap { $0.name }
+                        guard filter.allowsReel(tags: tags, description: post.actionName, url: post.fileurl) else { return nil }
+                        var name = post.producerName ?? ""
+                        if let star = post.pornstars?.first?.name { name += "\n@\(star)" }
+                        let profile = post.producerName.map { "https://tik-tok.porn/@" + $0.replacingOccurrences(of: " ", with: "") }
+                        return ReelElement(source: source.rawValue, providerID: post.videoID.map { String($0) },
+                            videoUrl: post.fileurl, standardURL: nil, highQualityURL: nil, posterURL: nil,
+                            username: name, avatarUrl: nil, likes: Int(post.likeCount ?? ""), views: nil,
+                            tags: tags, description: post.actionName, verified: nil, externalUrl: profile,
+                            duration: nil, width: nil, height: nil)
+                    }
+                    complete(rows, posts.count)
                 }
-                var result: [ReelElement] = []
-                for gif in response.gifs ?? [] {
-                    guard let url = gif.urls?.sd ?? gif.urls?.hd, URL(string: url) != nil else { continue }
-                    let user = users[(gif.userName ?? "").lowercased()]
-                    let profile = user?.profileUrl ?? gif.userName.map { "https://www.redgifs.com/users/\($0)" }
-                    result.append(ReelElement(videoUrl: url, username: gif.userName, avatarUrl: user?.profileImageUrl, likes: gif.likes?.int, views: gif.views?.int, tags: gif.tags, verified: gif.verified, externalUrl: profile, duration: gif.duration?.int, width: gif.width?.int, height: gif.height?.int))
-                }
-                if result.isEmpty && self.videos.isEmpty {
-                    self.delegate.showReelsError("No data found".localized)
-                    return
-                }
-                let start = self.videos.count
-                self.videos.append(contentsOf: result)
-                let indexPaths = (start..<(start + result.count)).map { IndexPath(row: $0, section: 0) }
-                self.delegate.reloadView(newIndexs: indexPaths)
-            case .failure(let error):
-                self.delegate.showReelsError(error.localizedDescription)
             }
         }
-    }
-    
-    func fetchFromXXXTik(){
-        APIService.shared.fetchTikFeeds(cursor: cursor) { response in
-            switch response {
-            case .success(let result):
-                guard let posts = result.data?.posts else {
-                    return
-                }
-                var row = self.videos.count - 1
-                for post in posts {
-                    var url: String? = nil
-                    if post.redGifsVideoURL != nil {
-                        url = post.redGifsVideoURL
-                    }
-                    else if post.vimeoURI != nil {
-                        url = post.vimeoURI
-                    }
-                    var externalUrl: String? = nil
-                    if let author = post.author?.name {
-                        externalUrl = "https://xxxtik.com/@\(author.replacingOccurrences(of: " ", with: ""))"
-                    }
-                    let reel = ReelElement(videoUrl: url, username: post.author?.name, avatarUrl: nil, likes: post.count?.reactions, views: post.reactionInitial, tags: post.tags?.map({ $0.name ?? "" }), verified: post.author?.emailVerified, externalUrl: externalUrl ?? post.source, duration: nil, width: post.width, height: post.height)
-                    if url != nil {
-                        self.videos.append(reel)
-                    }
-                }
-                
-                var indexPathsToReload = [IndexPath]()
-                let section = 0
-                for _ in posts {
-                    let indexPath = IndexPath(row: row, section: section)
-                    row+=1
-                    indexPathsToReload.append(indexPath)
-                }
-                self.delegate.reloadView(newIndexs: indexPathsToReload)
-            case .failure(let error):
-                self.delegate.showReelsError(error.localizedDescription)
-            }
-        }
-    }
-    
-    func fetchFromTikPorn(){
-        APIService.shared.fetchTikPornFeeds(count: 7) { response in
-            switch response {
-            case .success(let result):
-                var row = self.videos.count - 1
-                for item in result {
-                    var username: String = ""
-                    var externalUrl: String? = nil
-                    if let producer = item.producerName{
-                        username += producer
-                        externalUrl = "https://tik-tok.porn/@\(producer.replacingOccurrences(of: " ", with: ""))"
-                    }
-                    if let star = item.pornstars?.first?.name {
-                        username += "\n@\(star)"
-                    }
-                    let reel = ReelElement(videoUrl: item.fileurl, username: username, avatarUrl: nil, likes: Int(item.likeCount ?? "0"), views: nil, tags: item.tags?.map({ $0.name ?? "" }), verified: nil, externalUrl: externalUrl, duration: nil, width: nil, height: nil)
-                    self.videos.append(reel)
-                }
-                var indexPathsToReload = [IndexPath]()
-                let section = 0
-                for _ in result {
-                    let indexPath = IndexPath(row: row, section: section)
-                    row+=1
-                    indexPathsToReload.append(indexPath)
-                }
-                
-                self.delegate.reloadView(newIndexs: indexPathsToReload)
-            case .failure(let error):
-                self.delegate.showReelsError(error.localizedDescription)
-            }
-        }
-    }
-    
-    func reloadAll(){
-        self.videos = []
-        self.cursor = 1
-        self.delegate.reloadCollection()
-        self.load()
-    }
-    
-    func loadMore(){
-        self.cursor += 1
-        self.load()
     }
 }

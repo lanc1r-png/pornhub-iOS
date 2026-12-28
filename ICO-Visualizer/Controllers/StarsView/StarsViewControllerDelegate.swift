@@ -8,7 +8,7 @@
 
 import Foundation
 
-protocol StarsViewControllerDelegate{
+protocol StarsViewControllerDelegate: AnyObject {
     func reloadView()
     func onError(error: Error)
 }

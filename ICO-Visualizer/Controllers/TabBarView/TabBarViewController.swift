@@ -1,303 +1,153 @@
-//
-//  TabBarViewController.swift
-//  ICO-visualizer
-//
-//  Created by Anonymous on 21/09/21.
-//
-
 import UIKit
 
-class TabBarViewController: UIViewController {
-    
-    @IBOutlet var tabItems: Array<UIButton>?
-
-    @IBOutlet weak var headerView: UIView!
-    @IBOutlet weak var headerHeightConstraing: NSLayoutConstraint!
-    private let defaultHeaderHeight: CGFloat = 70
-    
-    
-    @IBOutlet weak var settingsButton: UIButton!
-    @IBOutlet weak var tabBarContainer: UIView!
-    @IBOutlet weak var tabBarFiller: UIView!
-
-    // MARK: - Modern (Liquid Glass) chrome
-    @IBOutlet weak var tabBarTopConstraint: NSLayoutConstraint!
-
-    private var tabGlassView: UIVisualEffectView?
-    private var tabIndicatorView: UIVisualEffectView?
-    private var settingsGlassView: UIVisualEffectView?
-    private let bottomFadeView = UIView()
-    private let bottomFadeLayer = CAGradientLayer()
-    private var selectedIndex: Int = 0
-    private var previewIndex: Int = 0
-    private var isScrubbing = false
-    private let selectionHaptics = UISelectionFeedbackGenerator()
-    private let liftHaptics = UIImpactFeedbackGenerator(style: .soft)
-    private let tabBarHeight: CGFloat = 68
-
-    @IBOutlet weak var headerLogoImageView: UIImageView!
-    private var mainNavigationController: BaseNavigationController!
-
-    lazy var controllers = [HomeViewController(), BookmarksViewController(), StarsViewController(), ReelsViewController()]
+/// UIKit owns the tab bar, safe-area changes and selection accessibility.
+/// Each tab retains its own navigation stack rather than replacing another tab's root.
+final class TabBarViewController: UITabBarController {
+    private let home = HomeViewController()
+    private let bookmarks = BookmarksViewController()
+    private let stars = StarsViewController()
+    private let reels = ReelsViewController()
+    private var authenticated = false
+    private var startedAuthentication = false
+    private var pendingFakeScreen = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        NotificationCenter.default.addObserver(self, selector: #selector(onDidEnterFakePin(_:)), name: .didEnterFakePin, object: nil)
-        setupModernChrome()
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        // Content flows under the floating glass bar (except on Reels, which is full-screen video above the bar).
-        let overlap = selectedIndex == 3 ? 0 : tabBarHeight + view.safeAreaInsets.bottom
-        tabBarTopConstraint?.constant = -overlap
-        bottomFadeLayer.frame = bottomFadeView.bounds
-        if !isScrubbing { layoutTabIndicator(animated: false) }
-        Glass.roundCapsuleIfNeeded(tabGlassView)
-        Glass.roundCapsuleIfNeeded(tabIndicatorView)
-        Glass.roundCapsuleIfNeeded(settingsGlassView)
-    }
-
-    /// Visual order of the tabs from left to right (the storyboard order differs from the tab indexes).
-    private var orderedItems: [UIButton] {
-        return (tabItems ?? []).sorted { $0.convert($0.bounds, to: tabBarContainer).midX < $1.convert($1.bounds, to: tabBarContainer).midX }
-    }
-
-    private func setupModernChrome() {
-        // Seamless chrome: let the app background show through instead of flat bars.
-        headerView.backgroundColor = ColorLayout.default_background
-        tabBarFiller.isHidden = true
-        tabBarContainer.backgroundColor = .clear
-
-        // Soft fade so content slides gently under the glass bar
-        bottomFadeLayer.colors = [UIColor.clear.cgColor, ColorLayout.default_background.withAlphaComponent(0.92).cgColor]
-        bottomFadeView.layer.addSublayer(bottomFadeLayer)
-        bottomFadeView.isUserInteractionEnabled = false
-        bottomFadeView.translatesAutoresizingMaskIntoConstraints = false
-        view.insertSubview(bottomFadeView, belowSubview: tabBarContainer)
-        NSLayoutConstraint.activate([
-            bottomFadeView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            bottomFadeView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            bottomFadeView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            bottomFadeView.heightAnchor.constraint(equalToConstant: 150)
-        ])
-
-        // Floating glass tab bar
-        let pill = Glass.make(shape: .capsule)
-        tabBarContainer.insertSubview(pill, at: 0)
-        NSLayoutConstraint.activate([
-            pill.leadingAnchor.constraint(equalTo: tabBarContainer.leadingAnchor, constant: 16),
-            pill.trailingAnchor.constraint(equalTo: tabBarContainer.trailingAnchor, constant: -16),
-            pill.centerYAnchor.constraint(equalTo: tabBarContainer.centerYAnchor),
-            pill.heightAnchor.constraint(equalToConstant: 62)
-        ])
-        tabGlassView = pill
-
-        // Selection "droplet": glass that slides, stretches and follows the finger
-        let indicator = Glass.make(shape: .capsule,
-                                   tint: UIColor.white.withAlphaComponent(0.20),
-                                   fallbackFill: UIColor.white.withAlphaComponent(0.16))
-        indicator.translatesAutoresizingMaskIntoConstraints = true
-        indicator.isUserInteractionEnabled = false
-        tabBarContainer.insertSubview(indicator, aboveSubview: pill)
-        tabIndicatorView = indicator
-
-        // Whole bar is a scrub surface: tap a tab or drag across them
-        let scrub = UILongPressGestureRecognizer(target: self, action: #selector(handleScrub(_:)))
-        scrub.minimumPressDuration = 0
-        scrub.allowableMovement = .greatestFiniteMagnitude
-        tabBarContainer.addGestureRecognizer(scrub)
-        (tabItems ?? []).first?.superview?.isUserInteractionEnabled = false
-
-        // Modern SF Symbols instead of the old flat PNG icons
-        let symbols = ["house.fill", "bookmark.fill", "star.fill", "play.square.stack.fill"]
-        let symbolConfig = UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold)
-        for (i, item) in (tabItems ?? []).enumerated() where i < symbols.count {
-            var cfg = item.configuration ?? UIButton.Configuration.plain()
-            cfg.image = UIImage(systemName: symbols[i], withConfiguration: symbolConfig)
-            item.configuration = cfg
-        }
-        var settingsCfg = settingsButton.configuration ?? UIButton.Configuration.plain()
-        settingsCfg.image = UIImage(systemName: "gearshape.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
-        settingsButton.configuration = settingsCfg
-        settingsButton.tintColor = UIColor.white.withAlphaComponent(0.85)
-
-        // Glass settings button
-        let settingsGlass = Glass.make(shape: .capsule, interactive: false)
-        headerView.insertSubview(settingsGlass, belowSubview: settingsButton)
-        NSLayoutConstraint.activate([
-            settingsGlass.centerXAnchor.constraint(equalTo: settingsButton.centerXAnchor),
-            settingsGlass.centerYAnchor.constraint(equalTo: settingsButton.centerYAnchor),
-            settingsGlass.widthAnchor.constraint(equalToConstant: 44),
-            settingsGlass.heightAnchor.constraint(equalToConstant: 44)
-        ])
-        settingsGlassView = settingsGlass
-
-        layoutTabIndicator(animated: false)
-    }
-
-    private func indicatorFrame(forCenterX centerX: CGFloat, lifted: Bool) -> CGRect {
-        let items = orderedItems
-        let itemWidth = items.first.map { $0.convert($0.bounds, to: tabBarContainer).width } ?? 80
-        let width = itemWidth - 4 + (lifted ? 18 : 0)
-        let height: CGFloat = lifted ? 58 : 50
-        return CGRect(x: centerX - width / 2, y: tabBarContainer.bounds.midY - height / 2, width: width, height: height)
-    }
-
-    private func centerX(ofTab index: Int) -> CGFloat {
-        guard let items = tabItems, index < items.count else { return 0 }
-        return items[index].convert(items[index].bounds, to: tabBarContainer).midX
-    }
-
-    private func layoutTabIndicator(animated: Bool) {
-        guard let indicator = tabIndicatorView, selectedIndex < (tabItems?.count ?? 0) else { return }
-        tabBarContainer.layoutIfNeeded()
-        let frame = indicatorFrame(forCenterX: centerX(ofTab: selectedIndex), lifted: false)
-        guard indicator.frame != frame else { return }
-        if animated {
-            UIView.animate(withDuration: 0.5, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0.6, options: [.allowUserInteraction, .beginFromCurrentState]) {
-                indicator.frame = frame
-            }
+        delegate = self
+        view.backgroundColor = ColorLayout.default_background
+        view.tintColor = ColorLayout.default_orange
+        tabBar.tintColor = ColorLayout.default_orange
+        if #available(iOS 26.0, *) {
+            // Keep the system's native Liquid Glass appearance.
         } else {
-            indicator.frame = frame
+            let appearance = UITabBarAppearance()
+            appearance.configureWithOpaqueBackground()
+            appearance.backgroundColor = ColorLayout.default_tab_background
+            tabBar.standardAppearance = appearance
+            tabBar.scrollEdgeAppearance = appearance
         }
-    }
 
-    private func tint(forIndex index: Int) {
-        for (i, item) in (tabItems ?? []).enumerated() {
-            let selected = i == index
-            UIView.animate(withDuration: 0.2) {
-                item.tintColor = selected ? ColorLayout.default_orange : UIColor.white.withAlphaComponent(0.6)
-                item.transform = selected ? CGAffineTransform(scaleX: 1.12, y: 1.12) : .identity
+        home.tabDelegate = self
+        bookmarks.tabDelegate = self
+        stars.tabDelegate = self
+        reels.tabDelegate = self
+        let roots: [(UIViewController, String, String, String)] = [
+            (home, "Home", "house", "house.fill"),
+            (bookmarks, "Library", "bookmark", "bookmark.fill"),
+            (stars, "Pornstars", "person.2", "person.2.fill"),
+            (reels, "Reels", "play.rectangle", "play.rectangle.fill")
+        ]
+        viewControllers = roots.enumerated().map { index, entry in
+            let (root, title, symbol, selectedSymbol) = entry
+            root.title = title.localized
+            root.edgesForExtendedLayout = []
+            let navigation = BaseNavigationController(rootViewController: root)
+            navigation.tabBarItem = UITabBarItem(title: title.localized, image: UIImage(systemName: symbol), selectedImage: UIImage(systemName: selectedSymbol))
+            if index != 3 {
+                let settingsItem = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self, action: #selector(openSettings))
+                settingsItem.accessibilityLabel = "Settings".localized
+                root.navigationItem.rightBarButtonItem = settingsItem
+                if root === bookmarks { bookmarks.setSettingsItem(settingsItem) }
             }
+            return navigation
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(onCorrectPin), name: .didEnterCorrectPin, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(onFakePin), name: .didEnterFakePin, object: nil)
+        setLocked(true)
+        #if targetEnvironment(simulator)
+        onCorrectPin()
+        #endif
     }
 
-    private func nearestTabIndex(toX x: CGFloat) -> Int {
-        guard let items = tabItems, !items.isEmpty else { return 0 }
-        var best = 0
-        var bestDistance = CGFloat.greatestFiniteMagnitude
-        for i in 0..<items.count {
-            let d = abs(centerX(ofTab: i) - x)
-            if d < bestDistance { bestDistance = d; best = i }
-        }
-        return best
-    }
-
-    @objc private func handleScrub(_ gesture: UILongPressGestureRecognizer) {
-        guard let indicator = tabIndicatorView, let items = tabItems, !items.isEmpty else { return }
-        let x = gesture.location(in: tabBarContainer).x
-        let xs = orderedItems.map { $0.convert($0.bounds, to: tabBarContainer).midX }
-        let clampedX = min(max(x, xs.first ?? x), xs.last ?? x)
-
-        switch gesture.state {
-        case .began:
-            isScrubbing = true
-            previewIndex = nearestTabIndex(toX: clampedX)
-            liftHaptics.impactOccurred()
-            UIView.animate(withDuration: 0.38, delay: 0, usingSpringWithDamping: 0.62, initialSpringVelocity: 0.8, options: [.allowUserInteraction, .beginFromCurrentState]) {
-                indicator.frame = self.indicatorFrame(forCenterX: clampedX, lifted: true)
-            }
-            tint(forIndex: previewIndex)
-        case .changed:
-            let target = indicatorFrame(forCenterX: clampedX, lifted: true)
-            UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut]) {
-                indicator.frame = target
-            }
-            let nearest = nearestTabIndex(toX: clampedX)
-            if nearest != previewIndex {
-                previewIndex = nearest
-                selectionHaptics.selectionChanged()
-                tint(forIndex: nearest)
-            }
-        case .ended, .cancelled, .failed:
-            isScrubbing = false
-            let final = gesture.state == .ended ? nearestTabIndex(toX: clampedX) : selectedIndex
-            if final != selectedIndex {
-                setViewController(index: final)
-            }
-            tint(forIndex: selectedIndex)
-            layoutTabIndicator(animated: true)
-        default:
-            break
-        }
-    }
-
-    @objc func onDidEnterFakePin(_ notification: Notification)
-    {
-        DispatchQueue.main.async {
-            let vc = FakeViewController()
-            vc.modalPresentationStyle = .fullScreen
-            self.present(vc, animated: false, completion: nil)
-        }
-    }
-    
-    override func prepare(for segue: UIStoryboardSegue, sender: Any?) {
-        if let vc = segue.destination as? BaseNavigationController,
-                    segue.identifier == "mainSegue" {
-            self.mainNavigationController = vc
-            self.mainNavigationController.setNavigationBarHidden(true, animated: false)
-            self.setViewController(index: 0)
-        }
-    }
-    
-    private func setViewController(index: Int){
-        self.headerHeightConstraing.constant = index == 3 ? 0 : self.defaultHeaderHeight + UIScreen.main.topSafeAreaHeight
-        self.headerView.isHidden = index == 3
-        let vc = controllers[index]
-        vc.tabDelegate = self
-        self.mainNavigationController.setViewControllers([vc], animated: false)
-        
-        settingsButton.setTitle("", for: .normal)
-        for item in tabItems! { item.setTitle("", for: .normal) }
-        if selectedIndex != index { selectionHaptics.selectionChanged() }
-        selectedIndex = index
-        tint(forIndex: index)
-        view.setNeedsLayout()
-        layoutTabIndicator(animated: tabIndicatorView?.window != nil)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            vc.viewDidSet()
-        }
-        
-    }
-    @IBAction func onItemSelect(_ sender: UIButton) {
-        self.setViewController(index: sender.tag)
-    }
-    
-    @IBAction func onSettingsButtonTap(_ sender: UIButton) {
-        if mainNavigationController.topViewController is SettingsViewController {
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if pendingFakeScreen {
+            presentFakeScreenIfReady()
             return
         }
-        let vc = SettingsViewController()
-        self.mainNavigationController.pushViewController(vc, animated: true)
+        guard !authenticated, !startedAuthentication else { return }
+        startedAuthentication = true
+        let pin = PinSetupViewController()
+        pin.pinType = UserPreferences.shared.userPin == nil ? .newPin : .auth
+        pin.modalPresentationStyle = .fullScreen
+        present(pin, animated: false)
     }
-    
-    func pauseReelsIfNeeded(){
-        if let vc = mainNavigationController.topViewController as? ReelsViewController {
-            vc.pauseVideoIfNeeded()
-        }
+
+    private func setLocked(_ locked: Bool) {
+        tabBar.isUserInteractionEnabled = !locked
+        tabBar.accessibilityElementsHidden = locked
+        home.navigationItem.rightBarButtonItem?.isEnabled = !locked
     }
-    
-    func playReelsIfNeeded(){
-        if let vc = mainNavigationController.topViewController as? ReelsViewController {
-            vc.playVideoIfNeeded()
-        }
+
+    @objc private func onCorrectPin() {
+        guard !authenticated else { return }
+        authenticated = true
+        pendingFakeScreen = false
+        setLocked(false)
+        home.unlock()
+    }
+
+    @objc private func onFakePin() {
+        pendingFakeScreen = true
+        presentFakeScreenIfReady()
+    }
+
+    private func presentFakeScreenIfReady() {
+        guard pendingFakeScreen, presentedViewController == nil, view.window != nil else { return }
+        pendingFakeScreen = false
+        let fake = FakeViewController()
+        fake.modalPresentationStyle = .fullScreen
+        present(fake, animated: false)
+    }
+
+    @objc private func openSettings() {
+        guard authenticated, let navigation = selectedViewController as? UINavigationController,
+              !(navigation.topViewController is SettingsViewController) else { return }
+        let settings = SettingsViewController()
+        settings.title = "Settings".localized
+        navigation.pushViewController(settings, animated: true)
+    }
+
+    func pauseReelsIfNeeded() {
+        (selectedViewController as? UINavigationController).flatMap { $0.topViewController as? ReelsViewController }?.pauseVideoIfNeeded()
+    }
+
+    func playReelsIfNeeded() {
+        guard authenticated, presentedViewController == nil,
+              let navigation = selectedViewController as? UINavigationController,
+              navigation.presentedViewController == nil,
+              let reels = navigation.topViewController as? ReelsViewController,
+              reels.presentedViewController == nil, reels.viewIfLoaded?.window != nil else { return }
+        reels.playVideoIfNeeded()
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+}
+
+extension TabBarViewController: UITabBarControllerDelegate {
+    func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
+        authenticated
     }
 }
 
 extension TabBarViewController: TabBarViewControllerDelegate {
+    /// Explicit deep links reset only their destination stack. Regular tab switches never do.
     func setPage(index: Int) {
-        self.setViewController(index: index)
-    }
-    
-    func searchForCategory(category: String) {
-        if let vc = self.controllers[0] as? HomeViewController {
-            vc.searchForCategory(category: category)
+        guard authenticated, let tabs = viewControllers, tabs.indices.contains(index),
+              let destination = tabs[index] as? UINavigationController else { return }
+        destination.popToRootViewController(animated: false)
+        selectedIndex = index
+        if index == 2, stars.isViewLoaded, stars.view.window != nil {
+            stars.viewDidSet()
         }
     }
-    
+
+    func searchForCategory(category: String) {
+        guard authenticated else { return }
+        home.searchForCategory(category: category)
+    }
+
     func setHeader() {
-        self.headerLogoImageView.image = UIImage(named: "header_logo")
+        // The native navigation item supplies the title now.
     }
 }
