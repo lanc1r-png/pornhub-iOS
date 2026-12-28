@@ -12,6 +12,8 @@ final class CatalogCache {
 
     private let directory: URL?
     private let queue = DispatchQueue(label: "ico.catalog.cache")
+    private var revision = 0
+    var generation: Int { queue.sync { revision } }
     private let maxBytes = 4 * 1024 * 1024
     private let lifetime: TimeInterval = 24 * 60 * 60
 
@@ -33,10 +35,10 @@ final class CatalogCache {
         }
     }
 
-    func write(_ data: Data, for key: Key) {
+    func write(_ data: Data, for key: Key, ifGeneration expected: Int? = nil) {
         guard !data.isEmpty, data.count <= maxBytes else { return }
         queue.sync {
-            guard let directory = directory else { return }
+            guard expected == nil || expected == revision, let directory = directory else { return }
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 var folder = directory
@@ -55,9 +57,15 @@ final class CatalogCache {
         }
     }
 
-    func clear() {
+    @discardableResult
+    func clear() -> Bool {
         queue.sync {
-            if let directory = directory { try? FileManager.default.removeItem(at: directory) }
+            revision += 1
+            guard let directory = directory else { return true }
+            do { try FileManager.default.removeItem(at: directory); return true }
+            catch let error as NSError where error.domain == NSCocoaErrorDomain &&
+                (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError) { return true }
+            catch { return false }
         }
     }
 }

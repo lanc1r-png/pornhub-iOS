@@ -526,18 +526,24 @@ final class ReelsViewController: BaseViewController {
         resumeIfVisible()
     }
 
-    @objc private func powerChanged() { playback.refreshBudget() }
+    @objc private func powerChanged() { DispatchQueue.main.async { [weak self] in self?.playback.refreshBudget() } }
 
     @objc private func interruption(_ notification: Notification) {
-        guard visibleScreen, let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+        guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
-        playback.pauseManually()
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.visibleScreen else { return }
+            self.playback.pauseManually()
+        }
     }
 
     @objc private func routeChanged(_ notification: Notification) {
-        guard visibleScreen, let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+        guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
-        playback.pauseManually()
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.visibleScreen else { return }
+            self.playback.pauseManually()
+        }
     }
 
     private func openProfile(_ item: ReelElement) {

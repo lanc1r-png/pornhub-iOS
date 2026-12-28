@@ -7,17 +7,33 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  source-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate project, resources and lockfile
+        run: python3 scripts/verify_project.py
+
   build:
-    # Xcode 27 + iOS 27 SDK (Apple Silicon runner)
+    needs: source-checks
+    # Preserve the Xcode 27 + iOS 27 SDK runner used by the prior successful build.
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Show toolchain
         run: |
@@ -27,15 +43,21 @@ jobs:
 
       - name: Test models, pagination, network, cache and playback policy
         run: |
-          swiftc -swift-version 5 ICO-Visualizer/Models/VideosResponseModel.swift ICO-Visualizer/Services/ContentFilter.swift ICO-Visualizer/Services/NetworkClient.swift ICO-Visualizer/Services/CatalogCache.swift ICO-Visualizer/Services/PlaybackPolicy.swift ICO-Visualizer/Services/VideoExtras.swift ICO-Visualizer/Models/ReelElement.swift ICO-Visualizer/Services/ReelLikesStore.swift ICO-Visualizer/Services/LibraryStore.swift Tests/main.swift -o "$RUNNER_TEMP/regressions"
-          "$RUNNER_TEMP/regressions"
+          set -euo pipefail
+          mkdir -p diagnostics
+          swiftc -swift-version 5 ICO-Visualizer/Models/VideosResponseModel.swift ICO-Visualizer/Services/ContentFilter.swift ICO-Visualizer/Services/NetworkClient.swift ICO-Visualizer/Services/CatalogCache.swift ICO-Visualizer/Services/PlaybackPolicy.swift ICO-Visualizer/Services/VideoExtras.swift ICO-Visualizer/Models/ReelElement.swift ICO-Visualizer/Services/ReelLikesStore.swift ICO-Visualizer/Services/LibraryStore.swift Tests/main.swift -o "$RUNNER_TEMP/regressions" 2>&1 | tee diagnostics/tests-compile.log
+          "$RUNNER_TEMP/regressions" 2>&1 | tee diagnostics/tests.log
 
-      - name: Install CocoaPods dependencies
-        run: pod install
+      - name: Install locked CocoaPods dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          pod install --deployment 2>&1 | tee diagnostics/pods.log
 
       - name: Build (unsigned)
         run: |
-          set -o pipefail
+          set -euo pipefail
+          mkdir -p diagnostics
           xcodebuild build \
             -workspace ICO-Visualizer.xcworkspace \
             -scheme ICO-visualizer \
@@ -47,39 +69,76 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            | tee build.log | (xcpretty 2>/dev/null || cat)
+            2>&1 | tee diagnostics/build.log
 
-      - name: Package .ipa
+      - name: Package and verify .ipa
         run: |
-          APP=$(find build/Build/Products -maxdepth 2 -name "*.app" -type d | head -n 1)
-          echo "Found app: $APP"
-          rm -rf Payload && mkdir Payload
-          cp -R "$APP" Payload/
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/ICO-visualizer.app"
+          test -d "$APP"
+          PLIST="$APP/Info.plist"
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$PLIST")
+          test "$bundle_id" = "com.anonymous.ICO-visualizer"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$PLIST")
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$PLIST")
+          build_number=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$PLIST")
+          test -f "$APP/$executable"
+          archs=$(xcrun lipo -archs "$APP/$executable")
+          echo "$archs" | grep -qw arm64
+          rm -rf Payload ICO-Visualizer.ipa
+          mkdir Payload
+          ditto "$APP" "Payload/ICO-visualizer.app"
           zip -qry ICO-Visualizer.ipa Payload
+          unzip -tq ICO-Visualizer.ipa
+          shasum -a 256 ICO-Visualizer.ipa > ICO-Visualizer.ipa.sha256
+          {
+            echo "## Verified unsigned IPA"
+            echo "- Version: $version ($build_number)"
+            echo "- Architecture: $archs"
+            echo "- Size: $(wc -c < ICO-Visualizer.ipa | tr -d ' ') bytes"
+            echo "- SHA-256: $(cut -d ' ' -f 1 ICO-Visualizer.ipa.sha256)"
+          } >> "$GITHUB_STEP_SUMMARY"
           ls -lh ICO-Visualizer.ipa
 
       - name: Upload .ipa
         uses: actions/upload-artifact@v4
         with:
           name: ICO-Visualizer-ipa
-          path: ICO-Visualizer.ipa
+          path: |
+            ICO-Visualizer.ipa
+            ICO-Visualizer.ipa.sha256
+          if-no-files-found: error
 
       - name: Surface compiler errors as annotations
         if: failure()
         run: |
-          grep -E "error:|fatal error|Command .* failed|BUILD FAILED" build.log | sed 's#/Users/runner/work/[^/]*/[^/]*/##' | awk '!seen[$0]++' | head -n 9 | while IFS= read -r line; do
-            echo "::error::${line:0:900}"
-          done
+          if [ -f diagnostics/build.log ]; then
+            grep -E "error:|fatal error|Command .* failed|BUILD FAILED" diagnostics/build.log | awk '!seen[$0]++ && n++ < 9' | while IFS= read -r line; do
+              echo "::error::${line:0:900}"
+            done
+          fi
 
-      - name: Upload build log
-        if: failure()
+      - name: Upload diagnostics
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
-          path: build.log
+          name: build-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
 
+  release:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ICO-Visualizer-ipa
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ICO-Visualizer.ipa
+          files: |
+            ICO-Visualizer.ipa
+            ICO-Visualizer.ipa.sha256

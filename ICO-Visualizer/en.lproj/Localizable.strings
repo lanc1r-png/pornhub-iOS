@@ -170,3 +170,5 @@
 "Face ID" = "Face ID";
 "Setup a fake PIN" = "Setup a fake PIN";
 "Pull down to retry" = "Pull down to retry";
+
+"Could not clear catalog cache" = "Could not clear catalog cache";

@@ -16,6 +16,7 @@ final class ReelsPlaybackController {
         var onChange: (() -> Void)?
         var onEnded: (() -> Void)?
         var didPreroll = false
+        private var closed = false
         private var statusObservation: NSKeyValueObservation?
         private var controlObservation: NSKeyValueObservation?
         private var endObserver: NSObjectProtocol?
@@ -41,6 +42,8 @@ final class ReelsPlaybackController {
         }
 
         func close() {
+            guard !closed else { return }
+            closed = true
             onChange = nil
             onEnded = nil
             statusObservation?.invalidate()
@@ -74,7 +77,10 @@ final class ReelsPlaybackController {
     private var seekID: UUID?
     private var preparedToPlay = false
     private var failed = false
-    private var memoryRestricted = false
+    private var memoryRestrictedUntil = Date.distantPast
+    private var suspendedSnapshot: (identifier: String, position: Double, paused: Bool)?
+    private var playRequested = false
+    private let audioOwner = UUID()
     private var failedPreload: ReelPlaybackRequest?
     private var pendingPosition: Double = 0
     private var audioOn = true
@@ -92,7 +98,7 @@ final class ReelsPlaybackController {
         let thermal = ProcessInfo.processInfo.thermalState
         return PlaybackPreferences.current.reelPreload && ReelPlaybackPolicy.canPreload(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
                                              thermallyConstrained: thermal == .serious || thermal == .critical,
-                                             memoryRestricted: memoryRestricted)
+                                             memoryRestricted: Date() < memoryRestrictedUntil)
     }
 
     func select(_ request: ReelPlaybackRequest, next: ReelPlaybackRequest?) {
@@ -107,8 +113,11 @@ final class ReelsPlaybackController {
             return
         }
         let sameVideo = active?.request.identifier == request.identifier
-        let position = sameVideo ? currentPosition : 0
-        let paused = sameVideo && manuallyPaused
+        let snapshot = suspendedSnapshot
+        let restored = snapshot?.identifier == request.identifier
+        let position = sameVideo ? currentPosition : (restored ? snapshot?.position ?? 0 : 0)
+        let paused = sameVideo ? manuallyPaused : (restored ? snapshot?.paused ?? false : false)
+        suspendedSnapshot = nil
         // Promote the warmed next slot BEFORE assigning the next-next request.
         let warmed = prepared?.request == request && prepared?.item.status != .failed ? prepared : nil
         if let warmed = warmed {
@@ -147,7 +156,7 @@ final class ReelsPlaybackController {
             self.loop(slot)
         }
         progressObserver = slot.player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self, weak slot] time in
-            guard let self = self, let slot = slot, self.active === slot, !self.scrubbing else { return }
+            guard let self = self, let slot = slot, self.active === slot, !self.scrubbing, !self.suspended, !self.seeking else { return }
             let duration = slot.item.duration.seconds
             self.onProgress?(time.seconds.isFinite ? time.seconds : 0, duration.isFinite && duration > 0 ? duration : nil)
         }
@@ -194,14 +203,14 @@ final class ReelsPlaybackController {
     private func applyPlayback() {
         guard let slot = active else { emit(.inactive); return }
         if suspended {
-            slot.player.pause()
+            pausePlayer()
             cancelTimeout()
             emit(.inactive)
             return
         }
         if failed { emit(.failed); return }
         if !wantsPlayback {
-            slot.player.pause()
+            pausePlayer()
             cancelTimeout()
             emit(.paused)
             return
@@ -211,7 +220,12 @@ final class ReelsPlaybackController {
             armTimeout()
             return
         }
-        if slot.player.timeControlStatus == .paused { slot.player.play() }
+        if audioOn { PlaybackAudioSession.shared.begin(owner: audioOwner) }
+        else { PlaybackAudioSession.shared.end(owner: audioOwner) }
+        if !playRequested {
+            playRequested = true
+            slot.player.play()
+        }
         switch slot.player.timeControlStatus {
         case .playing:
             cancelTimeout()
@@ -226,6 +240,12 @@ final class ReelsPlaybackController {
         }
     }
 
+    private func pausePlayer() {
+        playRequested = false
+        active?.player.pause()
+        PlaybackAudioSession.shared.end(owner: audioOwner)
+    }
+
     func resume() {
         suspended = false
         applyPlayback()
@@ -235,7 +255,7 @@ final class ReelsPlaybackController {
         suspended = true
         holding = false
         scrubbing = false
-        active?.player.pause()
+        pausePlayer()
         cancelTimeout()
         discardPreload()
         emit(.inactive)
@@ -247,7 +267,7 @@ final class ReelsPlaybackController {
         suspended = true
         holding = false
         scrubbing = false
-        active?.player.pause()
+        pausePlayer()
         cancelTimeout()
         preloadWork?.cancel()
         preloadWork = nil
@@ -277,12 +297,14 @@ final class ReelsPlaybackController {
         audioOn = enabled
         active?.player.isMuted = !enabled
         prepared?.player.isMuted = true
+        if enabled, wantsPlayback, preparedToPlay, !seeking { PlaybackAudioSession.shared.begin(owner: audioOwner) }
+        else { PlaybackAudioSession.shared.end(owner: audioOwner) }
     }
 
     func beginScrubbing() {
         guard !suspended, preparedToPlay, !failed else { return }
         scrubbing = true
-        active?.player.pause()
+        pausePlayer()
         cancelTimeout()
     }
 
@@ -305,7 +327,7 @@ final class ReelsPlaybackController {
         let token = generation
         let id = UUID()
         seekID = id
-        slot.player.pause()
+        pausePlayer()
         slot.item.cancelPendingSeeks()
         slot.player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
                          toleranceBefore: CMTime(seconds: 0.1, preferredTimescale: 600),
@@ -315,6 +337,8 @@ final class ReelsPlaybackController {
                 self.seekID = nil
                 self.seeking = false
                 self.cancelTimeout()
+                let duration = slot.item.duration.seconds
+                self.onProgress?(self.currentPosition, duration.isFinite && duration > 0 ? duration : nil)
                 self.applyPlayback()
             }
         }
@@ -346,7 +370,7 @@ final class ReelsPlaybackController {
         failed = true
         seekID = nil
         seeking = false
-        slot.player.pause()
+        pausePlayer()
         slot.item.cancelPendingSeeks()
         cancelTimeout()
         discardPreload()
@@ -401,9 +425,15 @@ final class ReelsPlaybackController {
     }
 
     func restrictMemory() {
-        memoryRestricted = true
+        memoryRestrictedUntil = Date().addingTimeInterval(60)
         discardPreload()
-        if suspended { reset() }
+        if suspended, let slot = active {
+            suspendedSnapshot = (slot.request.identifier, currentPosition, manuallyPaused)
+            generation += 1
+            releaseActive()
+            onPlayer?(nil, nil)
+            emit(.inactive)
+        }
     }
 
     private func discardPreload() {
@@ -418,6 +448,7 @@ final class ReelsPlaybackController {
         seekID = nil
         if let observer = progressObserver { active?.player.removeTimeObserver(observer) }
         progressObserver = nil
+        pausePlayer()
         active?.close()
         active = nil
     }
@@ -427,6 +458,7 @@ final class ReelsPlaybackController {
         discardPreload()
         releaseActive()
         nextRequest = nil
+        suspendedSnapshot = nil
         failedPreload = nil
         manuallyPaused = false
         holding = false

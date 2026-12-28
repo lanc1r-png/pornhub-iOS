@@ -343,3 +343,33 @@ do {
     precondition(untouched == brokenLibraryBytes)
 }
 print("Library persistence, independent deletion, history privacy and playback preferences passed")
+
+
+// Stage 12: canceled/old requests cannot repopulate the catalog cache.
+let oldGeneration = cache.generation
+precondition(cache.clear())
+cache.write(payload, for: .home, ifGeneration: oldGeneration)
+precondition(cache.read(.home) == nil)
+cache.write(payload, for: .home, ifGeneration: cache.generation)
+precondition(cache.read(.home) == payload)
+precondition(cache.clear())
+
+precondition(PlaybackPolicy.seekTarget(base: 5, delta: -10, duration: 100) == 0)
+precondition(PlaybackPolicy.seekTarget(base: 98, delta: 10, duration: 100) == 100)
+precondition(PlaybackPolicy.seekTarget(base: 30, delta: 10, duration: nil) == 40)
+let firstSeek = PlaybackPolicy.seekTarget(base: 10, delta: 10, duration: 60)!
+precondition(PlaybackPolicy.seekTarget(base: firstSeek, delta: 10, duration: 60) == 30)
+precondition(PlaybackPolicy.seekTarget(base: .nan, delta: 10, duration: 100) == nil)
+precondition(PlaybackPolicy.seekTarget(base: Double.greatestFiniteMagnitude, delta: Double.greatestFiniteMagnitude, duration: nil) == nil)
+
+try FileManager.default.createDirectory(at: resumeDirectory, withIntermediateDirectories: true)
+let badResumeFile = resumeDirectory.appendingPathComponent("positions.json")
+let badResumeBytes = Data("invalid resume fixture".utf8)
+try badResumeBytes.write(to: badResumeFile)
+resumeStore.record(identifier: "fixture-video-key", position: 30, now: resumeDate)
+precondition(resumeStore.position(for: "fixture-video-key", now: resumeDate) == nil)
+let preservedResumeBytes = try Data(contentsOf: badResumeFile)
+precondition(preservedResumeBytes == badResumeBytes)
+resumeStore.clear()
+precondition(resumeStore.position(for: "fixture-video-key", now: resumeDate) == nil)
+print("Stage 12 cache invalidation, seek bounds and unreadable resume preservation passed")

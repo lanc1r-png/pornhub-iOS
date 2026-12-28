@@ -32,6 +32,7 @@ final class APIService {
             return handle
         }
 
+        let cacheGeneration = cacheKey == nil ? nil : cache.generation
         let child = client.request(request) { [cache = self.cache] result in
             guard !handle.isCancelled else { return }
             // The common client delivers on a worker queue, including cached disk I/O.
@@ -44,7 +45,7 @@ final class APIService {
                         throw APIServiceError.error(response)
                     }
                     let value = try JSONDecoder().decode(T.self, from: data)
-                    if let cacheKey = cacheKey, !handle.isCancelled { cache.write(data, for: cacheKey) }
+                    if let cacheKey = cacheKey, !handle.isCancelled { cache.write(data, for: cacheKey, ifGeneration: cacheGeneration) }
                     decoded = .success(value)
                 } catch {
                     decoded = .failure(error)

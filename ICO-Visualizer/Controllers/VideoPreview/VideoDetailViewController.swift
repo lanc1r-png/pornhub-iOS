@@ -26,6 +26,7 @@ final class VideoDetailViewController: UIViewController {
     private var playerController: AVPlayerViewController?
     private var webView: WKWebView?
     private var webTimeout: DispatchWorkItem?
+    private let webAudioOwner = UUID()
     private var showingWeb = false
     private var pictureInPicture = false
     private var fullscreen = false
@@ -141,6 +142,7 @@ final class VideoDetailViewController: UIViewController {
         relatedRequest?.cancel()
         ownerRequest?.cancel()
         webTimeout?.cancel()
+        PlaybackAudioSession.shared.end(owner: webAudioOwner)
         if !closed { engine.savePosition() }
         NotificationCenter.default.removeObserver(self)
     }
@@ -439,6 +441,8 @@ final class VideoDetailViewController: UIViewController {
             web.trailingAnchor.constraint(equalTo: playerContainer.trailingAnchor)
         ])
         webView = web
+        // Web content controls its own media; hold the session only while the fallback is open.
+        PlaybackAudioSession.shared.begin(owner: webAudioOwner)
         // Use the existing embed path; the identifier is a single encoded path component.
         guard let encoded = key.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))) else {
             webFailed(); return
@@ -462,6 +466,7 @@ final class VideoDetailViewController: UIViewController {
     }
 
     private func removeWebPlayer() {
+        PlaybackAudioSession.shared.end(owner: webAudioOwner)
         webTimeout?.cancel()
         webTimeout = nil
         webView?.navigationDelegate = nil
@@ -471,6 +476,7 @@ final class VideoDetailViewController: UIViewController {
     }
 
     private func webFailed() {
+        PlaybackAudioSession.shared.end(owner: webAudioOwner)
         webTimeout?.cancel()
         webTimeout = nil
         spinner.stopAnimating()

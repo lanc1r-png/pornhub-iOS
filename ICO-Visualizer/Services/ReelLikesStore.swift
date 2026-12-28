@@ -27,11 +27,14 @@ final class ReelLikesStore {
     private func read() throws -> [ReelElement] {
         if let snapshot = snapshot { return snapshot }
         guard let file = directory?.appendingPathComponent("liked.json") else { throw StoreError.unavailable }
-        guard FileManager.default.fileExists(atPath: file.path) else {
+        let data: Data
+        do {
+            if let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > maxBytes { throw StoreError.capacity }
+            data = try Data(contentsOf: file)
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain &&
+            (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError) {
             snapshot = []; identifiers = []; return []
         }
-        if let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > maxBytes { throw StoreError.capacity }
-        let data = try Data(contentsOf: file)
         guard data.count <= maxBytes else { throw StoreError.capacity }
         let rows = try JSONDecoder().decode([ReelElement].self, from: data)
         var seen = Set<String>()

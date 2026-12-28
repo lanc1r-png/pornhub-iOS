@@ -34,16 +34,13 @@
 		AD13B9A927354D5E006676C2 /* AppIconArmony@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B98827354D5E006676C2 /* AppIconArmony@3x.png */; };
 		AD13B9AA27354D5E006676C2 /* AppIconBase@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B98927354D5E006676C2 /* AppIconBase@2x.png */; };
 		AD13B9AB27354D5E006676C2 /* AppIconBase@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B98A27354D5E006676C2 /* AppIconBase@3x.png */; };
-		AD13B9AC27354D5E006676C2 /* DarkIcon@1x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B98B27354D5E006676C2 /* DarkIcon@1x.png */; };
 		AD13B9AD27354D5E006676C2 /* AppIconArmony@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B98C27354D5E006676C2 /* AppIconArmony@2x.png */; };
 		AD13B9AE27354D5E006676C2 /* AppIconSport@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B98D27354D5E006676C2 /* AppIconSport@3x.png */; };
 		AD13B9AF27354D5E006676C2 /* AppIconBase2@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B98E27354D5E006676C2 /* AppIconBase2@3x.png */; };
 		AD13B9B027354D5E006676C2 /* AppIconSphere.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B98F27354D5E006676C2 /* AppIconSphere.png */; };
 		AD13B9B127354D5E006676C2 /* AppIconSport.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B99027354D5E006676C2 /* AppIconSport.png */; };
-		AD13B9B227354D5E006676C2 /* DarkIcon@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B99127354D5E006676C2 /* DarkIcon@2x.png */; };
 		AD13B9B327354D5E006676C2 /* AppIconDevelopPremium@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B99227354D5E006676C2 /* AppIconDevelopPremium@3x.png */; };
 		AD13B9B427354D5E006676C2 /* AppIconDevelopPremium@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B99327354D5E006676C2 /* AppIconDevelopPremium@2x.png */; };
-		AD13B9B527354D5E006676C2 /* DarkIcon@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B99427354D5E006676C2 /* DarkIcon@3x.png */; };
 		AD13B9B627354D5E006676C2 /* AppIconDuet@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B99527354D5E006676C2 /* AppIconDuet@3x.png */; };
 		AD13B9B727354D5E006676C2 /* AppIconDevelop@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B99627354D5E006676C2 /* AppIconDevelop@3x.png */; };
 		AD13B9B827354D5E006676C2 /* AppIconBase3@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = AD13B99727354D5E006676C2 /* AppIconBase3@2x.png */; };
@@ -781,7 +778,6 @@
 				AC0000000000000000000C01 /* Localizable.strings in Resources */,
 				AC0000000000000000000C02 /* InfoPlist.strings in Resources */,
 				AD13B9BA27354D5E006676C2 /* AppIconDevelop@2x.png in Resources */,
-				AD13B9B227354D5E006676C2 /* DarkIcon@2x.png in Resources */,
 				AD13B9302735435C006676C2 /* NavigationButtonCollectionViewCell.xib in Resources */,
 				AD13B9B127354D5E006676C2 /* AppIconSport.png in Resources */,
 				AD13B9B027354D5E006676C2 /* AppIconSphere.png in Resources */,
@@ -792,9 +788,7 @@
 				AD13B9A627354D5E006676C2 /* AppIconBase2.png in Resources */,
 				AD13B9B627354D5E006676C2 /* AppIconDuet@3x.png in Resources */,
 				AD13B9C8273573E6006676C2 /* StarsCarouselCollectionViewCell.xib in Resources */,
-				AD13B9B527354D5E006676C2 /* DarkIcon@3x.png in Resources */,
 				AD5BC8812732E288004898BB /* StarCollectionViewCell.xib in Resources */,
-				AD13B9AC27354D5E006676C2 /* DarkIcon@1x.png in Resources */,
 				AD13B99D27354D5E006676C2 /* AppIconSphere@3x.png in Resources */,
 				AD13B9A527354D5E006676C2 /* AppIconBase3.png in Resources */,
 				AD13B9B327354D5E006676C2 /* AppIconDevelopPremium@3x.png in Resources */,
@@ -1111,7 +1105,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 7FTQJ32GRV;
 				INFOPLIST_FILE = "ICO-Visualizer/Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
@@ -1119,7 +1113,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.anonymous.ICO-visualizer";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -1133,7 +1127,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 7FTQJ32GRV;
 				INFOPLIST_FILE = "ICO-Visualizer/Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
@@ -1141,7 +1135,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.anonymous.ICO-visualizer";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;

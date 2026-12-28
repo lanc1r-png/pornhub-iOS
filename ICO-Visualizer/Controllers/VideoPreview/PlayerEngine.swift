@@ -25,6 +25,9 @@ final class PlayerEngine {
     private var itemObserver: NSObjectProtocol?
     private var sessionObservers: [NSObjectProtocol] = []
     private var timeout: DispatchWorkItem?
+    private var timeoutID: UUID?
+    private var seekID: UUID?
+    private let audioOwner = UUID()
     private var pendingPosition: Double = 0
     private var wantsPlay = true
     private var seeking = false
@@ -96,6 +99,7 @@ final class PlayerEngine {
         generation += 1
         let token = generation
         player.pause()
+        PlaybackAudioSession.shared.end(owner: audioOwner)
         wantsPlay = autoplay
         started = false
         completed = false
@@ -116,6 +120,7 @@ final class PlayerEngine {
             self.canRecordPosition = false
             self.wantsPlay = false
             self.cancelTimeout()
+            PlaybackAudioSession.shared.end(owner: self.audioOwner)
             if PlaybackPreferences.current.rememberPosition, let identifier = self.identifier {
                 PlaybackResumeStore.shared.record(identifier: identifier, position: nil)
             }
@@ -129,14 +134,14 @@ final class PlayerEngine {
                 if item.status == .failed {
                     self.fail("Native player unavailable".localized, canUseWeb: true)
                 } else if item.status == .readyToPlay, !self.started {
-                    self.prepareReadyItem(item, token: token)
+                    self.prepareReadyItem(item)
                 }
             }
         }
         armTimeout(token: token)
     }
 
-    private func prepareReadyItem(_ item: AVPlayerItem, token: Int) {
+    private func prepareReadyItem(_ item: AVPlayerItem) {
         started = true
         let duration = item.duration.seconds
         let target: Double
@@ -146,18 +151,7 @@ final class PlayerEngine {
             target = pendingPosition
         }
         if target >= 0.5 {
-            seeking = true
-            player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
-                        toleranceBefore: CMTime(seconds: 0.25, preferredTimescale: 600),
-                        toleranceAfter: CMTime(seconds: 0.25, preferredTimescale: 600)) { [weak self] finished in
-                DispatchQueue.main.async {
-                    guard let self = self, self.generation == token, self.player.currentItem === item else { return }
-                    self.seeking = false
-                    self.canRecordPosition = finished
-                    self.cancelTimeout()
-                    if self.wantsPlay { self.play() } else { self.emit(.paused) }
-                }
-            }
+            performSeek(to: target)
         } else {
             canRecordPosition = true
             cancelTimeout()
@@ -170,22 +164,23 @@ final class PlayerEngine {
         guard started, !seeking, player.currentItem?.status == .readyToPlay else { return }
         if completed {
             completed = false
-            canRecordPosition = true
-            player.seek(to: .zero)
+            performSeek(to: 0)
+            return
         }
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            // Let AVFoundation report an actual playback failure if audio cannot be activated.
-        }
+        PlaybackAudioSession.shared.begin(owner: audioOwner)
         player.play()
-        updateControlState()
+        if player.timeControlStatus == .paused {
+            emit(.buffering)
+            armTimeout(token: generation)
+        } else {
+            updateControlState()
+        }
     }
 
     func pause() {
         wantsPlay = false
         player.pause()
+        PlaybackAudioSession.shared.end(owner: audioOwner)
         savePosition()
         if started && !seeking {
             cancelTimeout()
@@ -195,17 +190,41 @@ final class PlayerEngine {
     }
 
     func togglePlayback() {
-        if completed || player.timeControlStatus == .paused { play() } else { pause() }
+        if completed || !wantsPlay { play() } else { pause() }
     }
 
     func seek(by seconds: Double) {
-        guard started, !seeking, player.currentItem?.status == .readyToPlay, seconds.isFinite else { return }
-        let elapsed = player.currentTime().seconds
-        guard elapsed.isFinite else { return }
-        let duration = player.currentItem?.duration.seconds ?? .nan
-        var position = max(0, elapsed + seconds)
-        if duration.isFinite, duration > 0 { position = min(position, duration) }
-        player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+        guard started, let item = player.currentItem, item.status == .readyToPlay else { return }
+        let base = seeking ? pendingPosition : player.currentTime().seconds
+        guard let target = PlaybackPolicy.seekTarget(base: base, delta: seconds, duration: item.duration.seconds) else { return }
+        completed = false
+        performSeek(to: target)
+    }
+
+    private func performSeek(to target: Double) {
+        guard let item = player.currentItem, target.isFinite else { return }
+        seeking = true
+        pendingPosition = target
+        let token = generation
+        let id = UUID()
+        seekID = id
+        player.pause()
+        PlaybackAudioSession.shared.end(owner: audioOwner)
+        item.cancelPendingSeeks()
+        armTimeout(token: token)
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+                    toleranceBefore: CMTime(seconds: 0.25, preferredTimescale: 600),
+                    toleranceAfter: CMTime(seconds: 0.25, preferredTimescale: 600)) { [weak self, weak item] finished in
+            DispatchQueue.main.async {
+                guard let self = self, let item = item, self.generation == token,
+                      self.seekID == id, self.player.currentItem === item else { return }
+                self.seekID = nil
+                self.seeking = false
+                self.canRecordPosition = finished
+                self.cancelTimeout()
+                if self.wantsPlay { self.play() } else { self.emit(.paused) }
+            }
+        }
     }
 
     var momentPosition: Double? {
@@ -246,19 +265,22 @@ final class PlayerEngine {
         }
         switch player.timeControlStatus {
         case .playing:
+            PlaybackAudioSession.shared.begin(owner: audioOwner)
             actuallyPlayed = true
             canRecordPosition = true
             wantsPlay = true
             cancelTimeout()
             emit(.playing)
         case .paused:
+            PlaybackAudioSession.shared.end(owner: audioOwner)
             wantsPlay = false
             cancelTimeout()
             savePosition()
             emit(.paused)
         case .waitingToPlayAtSpecifiedRate:
+            PlaybackAudioSession.shared.begin(owner: audioOwner)
             wantsPlay = true
-            if state != .buffering {
+            if state != .buffering || timeout == nil {
                 emit(.buffering)
                 armTimeout(token: generation)
             }
@@ -268,15 +290,17 @@ final class PlayerEngine {
 
     private func armTimeout(token: Int) {
         cancelTimeout()
+        let id = UUID()
+        timeoutID = id
         let work = DispatchWorkItem { [weak self] in
-            guard let self = self, self.generation == token else { return }
+            guard let self = self, self.generation == token, self.timeoutID == id else { return }
             self.fail("Playback timed out".localized, canUseWeb: false)
         }
         timeout = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
     }
 
-    private func cancelTimeout() { timeout?.cancel(); timeout = nil }
+    private func cancelTimeout() { timeout?.cancel(); timeout = nil; timeoutID = nil }
 
     private func fail(_ message: String, canUseWeb: Bool) {
         savePosition()
@@ -290,6 +314,7 @@ final class PlayerEngine {
         canRecordPosition = false
         wantsPlay = false
         player.pause()
+        PlaybackAudioSession.shared.end(owner: audioOwner)
         player.replaceCurrentItem(with: nil)
         emit(.failed(message: message, canUseWeb: canUseWeb))
     }
@@ -306,6 +331,7 @@ final class PlayerEngine {
         if let observer = itemObserver { NotificationCenter.default.removeObserver(observer) }
         itemObserver = nil
         cancelTimeout()
+        seekID = nil
         player.currentItem?.cancelPendingSeeks()
         seeking = false
     }
@@ -317,6 +343,7 @@ final class PlayerEngine {
         request = nil
         invalidateItem()
         player.pause()
+        PlaybackAudioSession.shared.end(owner: audioOwner)
         player.replaceCurrentItem(with: nil)
         identifier = nil
         options = []
@@ -339,6 +366,7 @@ final class PlayerEngine {
         if let observer = itemObserver { NotificationCenter.default.removeObserver(observer) }
         sessionObservers.forEach { NotificationCenter.default.removeObserver($0) }
         player.pause()
+        PlaybackAudioSession.shared.end(owner: audioOwner)
         player.replaceCurrentItem(with: nil)
     }
 }

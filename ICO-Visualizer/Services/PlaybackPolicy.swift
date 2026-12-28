@@ -17,6 +17,13 @@ enum PlaybackPolicy {
         return fixed.filter { $0 <= target }.max() ?? fixed.min()
     }
 
+    static func seekTarget(base: Double, delta: Double, duration: Double?) -> Double? {
+        guard base.isFinite, delta.isFinite, (base + delta).isFinite else { return nil }
+        let target = max(0, base + delta)
+        if let duration = duration, duration.isFinite, duration > 0 { return min(target, duration) }
+        return target
+    }
+
     /// Avoid restoring to the credits/end or a negligible position.
     static func resumablePosition(_ seconds: Double, duration: Double?) -> Double? {
         guard seconds.isFinite, seconds >= 5 else { return nil }
@@ -53,10 +60,16 @@ final class PlaybackResumeStore {
     // nil means an existing file cannot be read (e.g. data protection); never overwrite it.
     private func read(now: Date) -> [String: Entry]? {
         guard let file = file else { return [:] }
-        guard FileManager.default.fileExists(atPath: file.path) else { return [:] }
-        guard let data = try? Data(contentsOf: file) else { return nil }
+        let data: Data
+        do {
+            if let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 64 * 1024 { return nil }
+            data = try Data(contentsOf: file)
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain &&
+            (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError) {
+            return [:]
+        } catch { return nil }
         guard data.count <= 64 * 1024,
-              let rows = try? JSONDecoder().decode([String: Entry].self, from: data) else { return [:] }
+              let rows = try? JSONDecoder().decode([String: Entry].self, from: data) else { return nil }
         return rows.filter { $0.value.date <= now && now.timeIntervalSince($0.value.date) <= lifetime && $0.value.seconds.isFinite && $0.value.seconds >= 5 }
     }
 

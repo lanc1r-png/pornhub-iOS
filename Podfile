@@ -6,9 +6,6 @@ target 'ICO-visualizer' do
 
   # Pods for ICO-visualizer
   pod 'SDWebImage'
-  pod 'ImageViewer.swift', '~> 3.0'
-  pod 'ImageViewer.swift/Fetcher', '~> 3.0'
-  pod 'CCBottomRefreshControl'
   pod 'SVPinView', '~> 1.0'
 end
 

@@ -243,13 +243,15 @@ final class SettingsViewController: UITableViewController {
             self.clearingCache = true
             self.rebuild()
             DispatchQueue.global(qos: .utility).async {
-                CatalogCache.shared.clear()
+                let catalogCleared = CatalogCache.shared.clear()
                 DispatchQueue.main.async {
                     SDImageCache.shared.clearMemory()
                     SDImageCache.shared.clearDisk(onCompletion: { [weak self] in
                         DispatchQueue.main.async {
-                            self?.clearingCache = false
-                            self?.rebuild()
+                            guard let self = self else { return }
+                            self.clearingCache = false
+                            self.rebuild()
+                            if !catalogCleared { LibraryUI.feedback("Could not clear catalog cache".localized, on: self) }
                         }
                     })
                 }
