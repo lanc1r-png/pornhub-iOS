@@ -309,14 +309,19 @@ final class ReelsViewController: BaseViewController {
     }
 
     private func attachCurrentPlayer(_ player: AVPlayer?) {
-        for case let cell as ReelCollectionViewCell in collectionView.visibleCells {
-            if cell.representedID == currentItem?.identifier && playback.identifier == cell.representedID {
-                cell.attachPlayer(player)
-                cell.setState(playback.state)
-            } else {
-                cell.detachPlayer()
-            }
+        let target = currentCell
+        // Detach the old rendering surface before binding the new one. During
+        // reloads two visible cells can briefly represent the same identifier.
+        for case let cell as ReelCollectionViewCell in collectionView.visibleCells where cell !== target {
+            cell.detachPlayer()
         }
+        guard let cell = target else { return }
+        guard let player = player, playback.identifier == cell.representedID else {
+            cell.detachPlayer()
+            return
+        }
+        cell.attachPlayer(player)
+        cell.setState(playback.state)
     }
 
     private func clearPlayback() {
@@ -466,6 +471,7 @@ final class ReelsViewController: BaseViewController {
     }
 
     @objc private func preferencesChanged() {
+        paging = false
         feedFailed = false
         feedPage = 0
         coordinator.reset()
@@ -619,6 +625,10 @@ extension ReelsViewController: UICollectionViewDataSource, UICollectionViewDeleg
         cell.onMute = { [weak self] in if isCurrent() { self?.toggleSound() } }
         cell.onLike = { [weak self] force in self?.setLiked(item: item, force: force) ?? false }
         cell.onRetry = { [weak self] in if isCurrent() { self?.playback.retry() } }
+        cell.onDisplayTimeout = { [weak self, weak cell] player in
+            guard let self = self, let cell = cell, self.currentCell === cell, isCurrent() else { return }
+            self.playback.displayTimedOut(player: player)
+        }
         cell.onProfile = { [weak self] in if isCurrent() { self?.openProfile(item) } }
         cell.onShare = { [weak self, weak cell] in
             if isCurrent(), let cell = cell { self?.share(item, from: cell) }
@@ -630,9 +640,24 @@ extension ReelsViewController: UICollectionViewDataSource, UICollectionViewDeleg
 
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard let cell = cell as? ReelCollectionViewCell, indexPath.item == currentPage,
-              cell.representedID == playback.identifier else { return }
-        cell.attachPlayer(playback.player)
-        cell.setState(playback.state)
+              cell.representedID == currentItem?.identifier else { return }
+        if cell.representedID == playback.identifier, let player = playback.player {
+            for case let other as ReelCollectionViewCell in collectionView.visibleCells where other !== cell {
+                other.detachPlayer()
+            }
+            cell.attachPlayer(player)
+            cell.setState(playback.state)
+        }
+        // Reload/rotation can display the first cell after activateCurrent
+        // already ran, so reconcile the actual visible cell on the next pass.
+        DispatchQueue.main.async { [weak self, weak cell] in
+            guard let self = self, let cell = cell, self.currentCell === cell, self.canPlay else { return }
+            if self.playback.identifier == cell.representedID {
+                self.attachCurrentPlayer(self.playback.player)
+            } else {
+                self.activateCurrent()
+            }
+        }
     }
 
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
@@ -659,7 +684,9 @@ extension ReelsViewController: ReelsViewControllerDelegate {
         refresh.endRefreshing()
         initialSpinner.stopAnimating()
         if mode == .feed {
-            if items.isEmpty { showEmpty("No data found".localized) }
+            // A failed request is not an empty catalog. Show its specific error
+            // and one retry control instead of conflicting empty-state text.
+            if items.isEmpty { errorTextLabel.isHidden = true }
             showStatus(message, retry: true)
         }
     }

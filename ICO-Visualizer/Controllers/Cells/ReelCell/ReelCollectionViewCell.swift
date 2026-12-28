@@ -2,14 +2,24 @@ import UIKit
 import AVFoundation
 import SDWebImage
 
+/// Let UIKit size the AVPlayerLayer itself, rather than a cell layout pass
+/// trying to predict the final bounds of its Auto Layout children.
+private final class ReelPlayerSurface: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
 /// Reusable rendering surface. Playback belongs exclusively to ReelsPlaybackController.
 final class ReelCollectionViewCell: UICollectionViewCell {
     static let reuseID = "ReelCollectionViewCell"
-    private let playerHost = UIView()
-    private let renderingLayer = AVPlayerLayer()
+    private let playerHost = ReelPlayerSurface()
+    private var renderingLayer: AVPlayerLayer { playerHost.playerLayer }
     private let poster = UIImageView()
     private let overlay = ReelOverlayView()
     private var readinessObservation: NSKeyValueObservation?
+    private var playbackState: ReelsPlaybackController.State = .inactive
+    private var displayTimeout: DispatchWorkItem?
+    private var displayTimeoutID: UUID?
     private(set) var representedID: String?
     var onPlay: (() -> Void)?
     var onHold: ((Bool) -> Void)?
@@ -19,6 +29,7 @@ final class ReelCollectionViewCell: UICollectionViewCell {
     var onShare: (() -> Void)?
     var onProfile: (() -> Void)?
     var onRetry: (() -> Void)?
+    var onDisplayTimeout: ((AVPlayer) -> Void)?
     var onSeekStart: (() -> Void)?
     var onSeekEnd: ((Double?) -> Void)?
 
@@ -29,12 +40,11 @@ final class ReelCollectionViewCell: UICollectionViewCell {
         playerHost.translatesAutoresizingMaskIntoConstraints = false
         playerHost.clipsToBounds = true
         contentView.addSubview(playerHost)
-        playerHost.layer.addSublayer(renderingLayer)
         poster.translatesAutoresizingMaskIntoConstraints = false
         poster.clipsToBounds = true
         poster.isUserInteractionEnabled = false
         poster.backgroundColor = .black
-        playerHost.addSubview(poster)
+        contentView.addSubview(poster)
         overlay.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(overlay)
         for subview in [playerHost, overlay] {
@@ -95,6 +105,7 @@ final class ReelCollectionViewCell: UICollectionViewCell {
 
     func attachPlayer(_ player: AVPlayer?) {
         guard renderingLayer.player !== player else { return }
+        cancelDisplayTimeout()
         readinessObservation?.invalidate()
         readinessObservation = nil
         poster.isHidden = false
@@ -103,17 +114,60 @@ final class ReelCollectionViewCell: UICollectionViewCell {
         readinessObservation = renderingLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self, weak player] _, _ in
             DispatchQueue.main.async {
                 guard let self = self, let player = player, self.renderingLayer.player === player else { return }
-                self.poster.isHidden = self.renderingLayer.isReadyForDisplay
+                self.updateDisplayState()
             }
         }
+        updateDisplayState()
     }
 
     func detachPlayer() {
+        playbackState = .inactive
+        cancelDisplayTimeout()
         attachPlayer(nil)
+        poster.isHidden = false
         overlay.setState(.inactive)
     }
 
-    func setState(_ state: ReelsPlaybackController.State) { overlay.setState(state) }
+    func setState(_ state: ReelsPlaybackController.State) {
+        playbackState = state
+        updateDisplayState()
+    }
+
+    private func updateDisplayState() {
+        guard let player = renderingLayer.player else {
+            cancelDisplayTimeout()
+            poster.isHidden = false
+            overlay.setState(playbackState)
+            return
+        }
+        let ready = renderingLayer.isReadyForDisplay
+        poster.isHidden = ready
+        // A running timebase does not guarantee that a video frame is visible.
+        if playbackState == .playing && !ready {
+            overlay.setState(.buffering)
+            guard displayTimeout == nil else { return }
+            let id = UUID()
+            displayTimeoutID = id
+            let work = DispatchWorkItem { [weak self, weak player] in
+                guard let self = self, let player = player, self.displayTimeoutID == id,
+                      self.renderingLayer.player === player, self.playbackState == .playing,
+                      !self.renderingLayer.isReadyForDisplay else { return }
+                self.cancelDisplayTimeout()
+                self.onDisplayTimeout?(player)
+            }
+            displayTimeout = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: work)
+        } else {
+            cancelDisplayTimeout()
+            overlay.setState(playbackState)
+        }
+    }
+
+    private func cancelDisplayTimeout() {
+        displayTimeout?.cancel()
+        displayTimeout = nil
+        displayTimeoutID = nil
+    }
     func updateProgress(elapsed: Double, duration: Double?) { overlay.updateProgress(elapsed: elapsed, duration: duration) }
     func updateAudio(_ enabled: Bool) { overlay.updateAudio(enabled) }
     func updateLiked(_ liked: Bool) { overlay.setLiked(liked) }
@@ -131,14 +185,6 @@ final class ReelCollectionViewCell: UICollectionViewCell {
         }
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        renderingLayer.frame = playerHost.bounds
-        CATransaction.commit()
-    }
-
     override func prepareForReuse() {
         super.prepareForReuse()
         detachPlayer()
@@ -153,9 +199,10 @@ final class ReelCollectionViewCell: UICollectionViewCell {
         onShare = nil
         onProfile = nil
         onRetry = nil
+        onDisplayTimeout = nil
         onSeekStart = nil
         onSeekEnd = nil
     }
 
-    deinit { readinessObservation?.invalidate() }
+    deinit { readinessObservation?.invalidate(); displayTimeout?.cancel() }
 }

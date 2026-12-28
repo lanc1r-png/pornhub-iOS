@@ -6,13 +6,16 @@ final class ReelsViewCoordinator {
     private var cursor = PageCursor()
     private var request: RequestHandle?
     private var pendingID: UUID?
-    deinit { request?.cancel() }
+    private var loadDeadline: DispatchWorkItem?
+    deinit { request?.cancel(); loadDeadline?.cancel() }
     var ended: Bool { cursor.ended }
     var isLoading: Bool { pendingID != nil }
 
     init(_ delegate: ReelsViewControllerDelegate) { self.delegate = delegate }
 
     func cancelLoad() {
+        loadDeadline?.cancel()
+        loadDeadline = nil
         request?.cancel()
         request = nil
         if let id = pendingID { _ = cursor.finish(id, success: false) }
@@ -34,6 +37,15 @@ final class ReelsViewCoordinator {
     func loadMore(skips: Int = 0) {
         guard let id = cursor.begin() else { return }
         pendingID = id
+        // A single visible loading state has a bounded lifetime even when a
+        // provider stalls, retries, or never delivers its completion.
+        let deadline = DispatchWorkItem { [weak self] in
+            guard let self = self, self.pendingID == id else { return }
+            self.cancelLoad()
+            self.delegate?.showReelsError("Reels source timed out".localized)
+        }
+        loadDeadline = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: deadline)
         let source = UserPreferences.shared.reelSource
         let filter = ContentFilter.current
         let complete: ([ReelElement], Int) -> Void = { [weak self] rows, received in
@@ -46,6 +58,8 @@ final class ReelsViewCoordinator {
             let fresh = rows.filter { $0.isAllowed(by: filter) && known.insert($0.identifier).inserted }
             let more = fresh.isEmpty && received > 0 && skips < 2
             guard self.cursor.finish(id, success: true, end: fresh.isEmpty && !more) else { return }
+            self.loadDeadline?.cancel()
+            self.loadDeadline = nil
             self.pendingID = nil
             self.request = nil
             if more { self.loadMore(skips: skips + 1); return }
@@ -55,9 +69,15 @@ final class ReelsViewCoordinator {
         }
         let fail: (Error) -> Void = { [weak self] error in
             guard let self = self, self.pendingID == id, self.cursor.finish(id, success: false) else { return }
+            self.loadDeadline?.cancel()
+            self.loadDeadline = nil
             self.pendingID = nil
             self.request = nil
-            self.delegate?.showReelsError(error.localizedDescription)
+            if case .some(.status(404)) = error as? NetworkFailure {
+                self.delegate?.showReelsError("Reels source unavailable (HTTP 404)".localized)
+            } else {
+                self.delegate?.showReelsError(error.localizedDescription)
+            }
         }
 
         switch source {

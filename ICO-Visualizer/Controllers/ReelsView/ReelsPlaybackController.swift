@@ -350,6 +350,12 @@ final class ReelsPlaybackController {
         seek(slot, to: 0)
     }
 
+    /// A render surface can report missing frames even when the timebase runs.
+    func displayTimedOut(player: AVPlayer) {
+        guard !suspended, wantsPlayback, let slot = active, slot.player === player else { return }
+        failOrFallback(slot)
+    }
+
     func retry() {
         guard !suspended, let slot = active else { return }
         let request = slot.request

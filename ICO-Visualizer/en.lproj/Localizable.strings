@@ -172,3 +172,6 @@
 "Pull down to retry" = "Pull down to retry";
 
 "Could not clear catalog cache" = "Could not clear catalog cache";
+
+"Reels source timed out" = "Reels source timed out";
+"Reels source unavailable (HTTP 404)" = "This Reels source is currently unavailable (HTTP 404).";

@@ -225,3 +225,6 @@
 "Sport" = "Sport";
 
 "Could not clear catalog cache" = "Не удалось очистить кеш каталога";
+
+"Reels source timed out" = "Источник Reels не ответил вовремя. Попробуйте ещё раз.";
+"Reels source unavailable (HTTP 404)" = "Этот источник Reels сейчас недоступен (HTTP 404).";

@@ -123,8 +123,15 @@ final class ReelOverlayView: UIView {
         }
         tags.numberOfLines = 2
         source.textColor = UIColor.white.withAlphaComponent(0.75)
-        likes.textAlignment = .center
-        views.textAlignment = .center
+        for label in [likes, views] {
+            label.textAlignment = .center
+            label.numberOfLines = 1
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.65
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        profile.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        tags.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         timeText.textAlignment = .right
         timeText.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         let info = UIStackView(arrangedSubviews: [source, nameRow, tags])
@@ -149,6 +156,14 @@ final class ReelOverlayView: UIView {
         rail.addArrangedSubview(share)
         rail.addArrangedSubview(sound)
         addSubview(rail)
+        // The rail has a stable width regardless of counters and text length.
+        // The collection view itself already sits inside the screen safe area.
+        NSLayoutConstraint.activate([
+            rail.widthAnchor.constraint(equalToConstant: 68),
+            count.widthAnchor.constraint(equalTo: rail.widthAnchor),
+            likes.widthAnchor.constraint(equalTo: count.widthAnchor),
+            views.widthAnchor.constraint(equalTo: rail.widthAnchor)
+        ])
 
         slider.translatesAutoresizingMaskIntoConstraints = false
         slider.minimumValue = 0
@@ -181,14 +196,14 @@ final class ReelOverlayView: UIView {
         addSubview(retry)
 
         NSLayoutConstraint.activate([
-            progress.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 12),
-            progress.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -12),
-            progress.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -2),
+            progress.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            progress.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            progress.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
             slider.heightAnchor.constraint(equalToConstant: 44),
-            info.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            info.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             info.trailingAnchor.constraint(equalTo: rail.leadingAnchor, constant: -10),
             info.bottomAnchor.constraint(equalTo: progress.topAnchor, constant: -8),
-            rail.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            rail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             rail.bottomAnchor.constraint(equalTo: progress.topAnchor, constant: -10),
             spinner.centerXAnchor.constraint(equalTo: centerXAnchor),
             spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -234,10 +249,14 @@ final class ReelOverlayView: UIView {
         let text = (item.tags ?? []).prefix(6).map { "#" + $0 }.joined(separator: "  ")
         tags.text = text
         tags.isHidden = text.isEmpty
-        likes.text = item.likes.map { Double($0).shortStringRepresentation }
-        likes.isHidden = item.likes == nil
-        views.text = item.views.map { "◉ " + Double($0).shortStringRepresentation }
-        views.isHidden = item.views == nil
+        // Reserve the same two lines even when the provider omits a counter.
+        // Hidden values remain invisible and are excluded from accessibility.
+        likes.text = item.likes.map { Double($0).shortStringRepresentation } ?? "—"
+        likes.alpha = item.likes == nil ? 0 : 1
+        likes.isAccessibilityElement = item.likes != nil
+        views.text = item.views.map { "◉ " + Double($0).shortStringRepresentation } ?? "—"
+        views.alpha = item.views == nil ? 0 : 1
+        views.isAccessibilityElement = item.views != nil
         views.accessibilityLabel = item.views.map { String(format: "%@ Views".localized, Double($0).shortStringRepresentation) }
         setLiked(liked)
         updateAudio(audioOn)
